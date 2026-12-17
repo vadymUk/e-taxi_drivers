@@ -10,6 +10,7 @@ export default function AppLayout() {
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="profile-edit" options={{ presentation: 'modal', headerShown: false }} />
     </Stack>
   );
 }

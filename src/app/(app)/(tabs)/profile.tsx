@@ -1,15 +1,200 @@
+import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { openBrowserAsync } from 'expo-web-browser';
 import { useTranslation } from 'react-i18next';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
-import { EmptyState } from '@/components/ui/empty-state';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Button } from '@/components/ui/button';
 import { TabScreen } from '@/components/ui/tab-screen';
+import { PRIVACY_POLICY_URL } from '@/constants/links';
+import { Radius, Spacing } from '@/constants/theme';
+import { useAuth } from '@/features/auth/auth-provider';
+import { useTheme } from '@/hooks/use-theme';
+import { setLanguage, SUPPORTED_LANGUAGES, useLanguage, type Language } from '@/i18n';
+import { supabase } from '@/lib/supabase';
 
-// Placeholder until stage 2.
+const LANGUAGE_NAMES: Record<Language, string> = { uk: 'Українська', en: 'English' };
+
+// Later stages add the vehicle (3), notifications (9), blocked passengers and
+// account deletion (11) to this screen.
 export default function ProfileScreen() {
   const { t } = useTranslation();
+  const theme = useTheme();
+  const { profile, session, signOut } = useAuth();
+  // A hook, not currentLanguage(): the React Compiler caches a plain call, so the selection would never update.
+  const language = useLanguage();
+
+  if (!profile) return null;
+
+  async function changeLanguage(next: Language) {
+    if (next === language) return;
+    await setLanguage(next);
+    // Stored server-side so push notifications arrive in the same language.
+    if (session) {
+      await supabase.from('profile_private').update({ locale: next }).eq('id', session.user.id);
+    }
+  }
+
+  function confirmSignOut() {
+    Alert.alert(t('profile.signOutConfirm'), undefined, [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('profile.signOut'), style: 'destructive', onPress: signOut },
+    ]);
+  }
 
   return (
     <TabScreen title={t('profile.title')}>
-      <EmptyState icon={{ ios: 'person.crop.circle', android: 'account_circle', web: 'account_circle' }} title={t('common.comingSoon')} hint={t('profile.placeholder')} />
+      <ThemedView type="backgroundElement" style={styles.card}>
+        <ThemedText type="subtitle">{profile.full_name}</ThemedText>
+        <View style={styles.ratingRow}>
+          <SymbolView
+            name={{ ios: 'star.fill', android: 'star', web: 'star' }}
+            tintColor={theme.tint}
+            size={18}
+          />
+          <ThemedText>
+            {profile.driver_rating_count > 0
+              ? `${Number(profile.driver_rating_avg).toFixed(1)} · ${t('profile.rides', { count: profile.driver_rides_completed })}`
+              : t('profile.noRating')}
+          </ThemedText>
+        </View>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('profile.ratingAsDriver')}
+        </ThemedText>
+      </ThemedView>
+
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <ThemedText type="smallBold" themeColor="textSecondary">
+            {t('profile.personal')}
+          </ThemedText>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/profile-edit')}>
+            <ThemedText type="smallBold" style={{ color: theme.text }}>
+              {t('profile.edit')}
+            </ThemedText>
+          </Pressable>
+        </View>
+        <ThemedView type="backgroundElement" style={styles.card}>
+          <InfoRow label={t('profile.name')} value={profile.full_name} />
+          <InfoRow label={t('profile.phone')} value={profile.phone ?? '—'} />
+          <InfoRow label={t('profile.email')} value={profile.email ?? '—'} />
+        </ThemedView>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('profile.sharedAccount')}
+        </ThemedText>
+      </View>
+
+      <View style={styles.section}>
+        <ThemedText type="smallBold" themeColor="textSecondary">
+          {t('profile.language')}
+        </ThemedText>
+        <View style={styles.languageRow} accessibilityRole="radiogroup" accessibilityLabel={t('profile.language')}>
+          {SUPPORTED_LANGUAGES.map((option) => {
+            const selected = option === language;
+            return (
+              <Button
+                key={option}
+                title={LANGUAGE_NAMES[option]}
+                size="compact"
+                variant={selected ? 'primary' : 'secondary'}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                onPress={() => changeLanguage(option)}
+                style={styles.languageButton}
+              />
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">
+          {t('profile.account')}
+        </ThemedText>
+        <ThemedView type="backgroundElement" style={styles.linkCard}>
+          <LinkRow label={t('profile.privacy')} onPress={() => void openBrowserAsync(PRIVACY_POLICY_URL)} />
+        </ThemedView>
+      </View>
+
+      <Button title={t('profile.signOut')} variant="danger" onPress={confirmSignOut} />
     </TabScreen>
   );
 }
+
+function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.linkRow, pressed && styles.pressed]}>
+      <ThemedText style={styles.linkLabel}>{label}</ThemedText>
+      <SymbolView
+        name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+        tintColor={theme.textSecondary}
+        size={14}
+      />
+    </Pressable>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.infoRow}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {label}
+      </ThemedText>
+      <ThemedText selectable>{value}</ThemedText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: Radius.large,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  section: {
+    gap: Spacing.two,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  languageRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  languageButton: {
+    flex: 1,
+  },
+  linkCard: {
+    borderRadius: Radius.large,
+    paddingHorizontal: Spacing.three,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    minHeight: 52,
+  },
+  linkLabel: {
+    flex: 1,
+  },
+  pressed: {
+    opacity: 0.6,
+  },
+  infoRow: {
+    gap: Spacing.half,
+    paddingVertical: Spacing.one,
+  },
+});
