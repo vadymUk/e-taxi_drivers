@@ -14,8 +14,19 @@ export type Database = {
           full_name: string;
           avatar_url: string | null;
           driver_status: Database['public']['Enums']['driver_status'];
+          /** Rating as a driver (ratings from the passengers they drove). */
+          driver_rating_avg: number;
+          driver_rating_count: number;
+          /** Rating as a passenger (ratings from their drivers). */
+          passenger_rating_avg: number;
+          passenger_rating_count: number;
+          driver_rides_completed: number;
+          passenger_rides_completed: number;
+          /** @deprecated Both roles together; kept for old app builds. Use driver_* / passenger_*. */
           rating_avg: number;
+          /** @deprecated Use driver_rating_count / passenger_rating_count. */
           rating_count: number;
+          /** @deprecated Use driver_rides_completed / passenger_rides_completed. */
           rides_completed: number;
           /** Set when the account was deleted: the profile stays as an empty tombstone. */
           deleted_at: string | null;
@@ -51,8 +62,32 @@ export type Database = {
           pets_allowed: boolean;
           is_active: boolean;
         } & Timestamps;
-        Insert: never;
-        Update: never;
+        /** The driver adds and edits their own cars (RLS: driver_id = auth.uid()). */
+        Insert: {
+          driver_id: string;
+          make: string;
+          model: string;
+          color: string;
+          plate: string;
+          year?: number | null;
+          seats?: number;
+          class?: Database['public']['Enums']['vehicle_class'];
+          has_child_seat?: boolean;
+          pets_allowed?: boolean;
+          is_active?: boolean;
+        };
+        Update: {
+          make?: string;
+          model?: string;
+          color?: string;
+          plate?: string;
+          year?: number | null;
+          seats?: number;
+          class?: Database['public']['Enums']['vehicle_class'];
+          has_child_seat?: boolean;
+          pets_allowed?: boolean;
+          is_active?: boolean;
+        };
         Relationships: [];
       };
       rides: {
@@ -91,6 +126,8 @@ export type Database = {
           expires_at: string;
           started_at: string | null;
           completed_at: string | null;
+          /** When the driver got the "ride in 2 hours" reminder (scheduled rides). */
+          driver_reminder_sent_at: string | null;
         } & Timestamps;
         Insert: never;
         Update: never;
@@ -169,6 +206,8 @@ export type Database = {
           ride_id: string;
           from_user: string;
           to_user: string;
+          /** Who was rated: the ride's driver or its passenger. */
+          to_role: Database['public']['Enums']['party'];
           stars: number;
           comment: string | null;
           created_at: string;
@@ -190,6 +229,14 @@ export type Database = {
           speed: number | null;
           updated_at: string;
         };
+        /** The approved driver writes only their own row (upsert on driver_id). */
+        Insert: { driver_id: string; lat: number; lng: number; heading?: number | null; speed?: number | null };
+        Update: { lat?: number; lng?: number; heading?: number | null; speed?: number | null };
+        Relationships: [];
+      };
+      driver_settings: {
+        Row: { driver_id: string; is_online: boolean; radius_km: number; updated_at: string };
+        /** Only through set_driver_online(). */
         Insert: never;
         Update: never;
         Relationships: [];
@@ -249,6 +296,22 @@ export type Database = {
         };
         Returns: string;
       };
+      /** Raises not_approved_driver, invalid_price, ride_not_open, own_ride, blocked, no_vehicle, offer_rejected. */
+      make_offer: {
+        Args: {
+          p_ride_id: string;
+          p_price_eur: number;
+          p_eta_min?: number | null;
+          p_message?: string | null;
+          p_vehicle_id?: string | null;
+        };
+        Returns: string;
+      };
+      withdraw_offer: { Args: { p_offer_id: string }; Returns: undefined };
+      advance_ride_status: {
+        Args: { p_ride_id: string; p_status: Database['public']['Enums']['ride_status'] };
+        Returns: undefined;
+      };
       counter_offer: { Args: { p_offer_id: string; p_price_eur: number }; Returns: undefined };
       /** p_price_eur: the price the passenger saw; a different current price raises `price_changed`. */
       accept_offer: { Args: { p_offer_id: string; p_price_eur?: number | null }; Returns: undefined };
@@ -263,11 +326,72 @@ export type Database = {
       };
       get_ride_contact: { Args: { p_ride_id: string }; Returns: string | null };
       get_user_reviews: {
-        Args: { p_user_id: string; p_offset?: number; p_limit?: number };
+        /** p_role: reviews of the user as a driver or as a passenger; omitted = both. */
+        Args: {
+          p_user_id: string;
+          p_offset?: number;
+          p_limit?: number;
+          p_role?: Database['public']['Enums']['party'] | null;
+        };
         /** Anonymous: no author or ride; `month` is the first day of the month (YYYY-MM-DD). */
         Returns: { stars: number; comment: string; month: string }[];
       };
-      get_rating_breakdown: { Args: { p_user_id: string }; Returns: { stars: number; count: number }[] };
+      get_rating_breakdown: {
+        Args: { p_user_id: string; p_role?: Database['public']['Enums']['party'] | null };
+        Returns: { stars: number; count: number }[];
+      };
+      /** Needs name, phone, consent and an active car. Raises profile_incomplete, no_vehicle, driver_suspended. */
+      become_driver: { Args: Record<string, never>; Returns: Database['public']['Enums']['driver_status'] };
+      /** Going online needs an approved driver; radius 1…50 km (omitted = keep). Offline forgets the position. */
+      set_driver_online: {
+        Args: { p_online: boolean; p_radius_km?: number | null };
+        Returns: Database['public']['Tables']['driver_settings']['Row'];
+      };
+      /** Open rides with the pickup within the radius (max 50 km), nearest first. */
+      get_open_rides_nearby: {
+        Args: { p_lat: number; p_lng: number; p_radius_km?: number };
+        Returns: {
+          id: string;
+          pickup_address: string;
+          pickup_lat: number;
+          pickup_lng: number;
+          dropoff_address: string;
+          dropoff_lat: number;
+          dropoff_lng: number;
+          distance_m: number | null;
+          duration_s: number | null;
+          scheduled_at: string | null;
+          passengers_count: number;
+          children_count: number;
+          child_seat_needed: boolean;
+          luggage_small: number;
+          luggage_large: number;
+          has_pets: boolean;
+          pets_note: string | null;
+          payment_method: Database['public']['Enums']['payment_method'];
+          comment: string | null;
+          price_eur: number;
+          expires_at: string;
+          created_at: string;
+          /** From the given point to the pickup, metres in a straight line. */
+          pickup_distance_m: number;
+          passenger_id: string;
+          passenger_name: string;
+          passenger_rating_avg: number;
+          passenger_rating_count: number;
+          passenger_rides_completed: number;
+          /** The driver's own offer on this ride, if any (never `rejected`: those rides are left out). */
+          my_offer_id: string | null;
+          my_offer_status: Database['public']['Enums']['offer_status'] | null;
+          my_offer_price_eur: number | null;
+          my_offer_last_proposed_by: Database['public']['Enums']['party'] | null;
+        }[];
+      };
+      /** Completed rides with completed_at in [p_from, p_to). One row. */
+      get_driver_earnings: {
+        Args: { p_from: string; p_to: string };
+        Returns: { total_eur: number; rides_count: number }[];
+      };
       mark_chat_read: { Args: { p_offer_id: string }; Returns: undefined };
       register_push_token: {
         Args: { p_token: string; p_platform: string; p_app: string };
@@ -329,3 +453,6 @@ export type Vehicle = Tables<'vehicles'>;
 export type VehicleClass = Enums<'vehicle_class'>;
 export type PaymentMethod = Enums<'payment_method'>;
 export type ReportReason = Enums<'report_reason'>;
+export type DriverStatus = Enums<'driver_status'>;
+export type DriverSettings = Tables<'driver_settings'>;
+export type OpenRideNearby = PublicSchema['Functions']['get_open_rides_nearby']['Returns'][number];
