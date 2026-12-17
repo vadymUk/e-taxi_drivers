@@ -14,6 +14,11 @@ export const Colors = {
     backgroundElement: '#F0F0F3',
     backgroundSelected: '#E0E1E6',
     textSecondary: '#60646C',
+    tint: '#F5B000',
+    onTint: '#1C1600',
+    border: '#D9D9E0',
+    danger: '#D92D20',
+    success: '#12805C',
   },
   dark: {
     text: '#ffffff',
@@ -21,6 +26,11 @@ export const Colors = {
     backgroundElement: '#212225',
     backgroundSelected: '#2E3135',
     textSecondary: '#B0B4BA',
+    tint: '#FFC53D',
+    onTint: '#1C1600',
+    border: '#3A3D42',
+    danger: '#FF6B5E',
+    success: '#3DD68C',
   },
 } as const;
 
@@ -59,6 +69,13 @@ export const Spacing = {
   four: 24,
   five: 32,
   six: 64,
+} as const;
+
+export const Radius = {
+  small: 8,
+  medium: 12,
+  large: 20,
+  pill: 999,
 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;

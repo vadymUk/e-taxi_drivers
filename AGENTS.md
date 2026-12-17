@@ -1,3 +1,15 @@
+## Звіт після кожного завдання
+
+Після кожного завдання — коротко, ясно, українською: що зроблено (головне), і, якщо потрібно, що власник проєкту має зробити зі свого боку.
+
+## Project plan
+
+This is **e-taxi_drivers**, the driver app of the e-taxi pair. The plan, the agreed decisions and the stage status live in `docs/plan.md`. Read it at the start of every session and before starting a stage. After finishing a stage, update its status there (and record any newly agreed decision in its "Зміни" section). Don't add new ideas to the plan without the user's confirmation: propose them as yes/no questions first.
+
+The passenger app (e-taxi_persons) is `../MyFirstApp`. Both apps share one Supabase database. Migrations, Edge Functions and dev SQL scripts live only in `../MyFirstApp/supabase/`. Never break what the passenger app relies on. After a migration, update `src/types/database.ts` in both projects. Copy shared UI and helpers from `../MyFirstApp` so both apps look the same.
+
+Use the available skills (the `expo:*` skills first for Expo work) and MCP servers (Context7 for library docs, Supabase when connected) whenever they help.
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
