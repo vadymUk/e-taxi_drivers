@@ -12,10 +12,7 @@
       "bundleIdentifier": "com.etaxi.drivers",
       "supportsTablet": false,
       "infoPlist": {
-        "CFBundleLocalizations": [
-          "uk",
-          "en"
-        ]
+        "CFBundleLocalizations": ["uk", "en"]
       }
     },
     "android": {
@@ -52,14 +49,8 @@
         "expo-localization",
         {
           "supportedLocales": {
-            "ios": [
-              "uk",
-              "en"
-            ],
-            "android": [
-              "uk",
-              "en"
-            ]
+            "ios": ["uk", "en"],
+            "android": ["uk", "en"]
           }
         }
       ],
