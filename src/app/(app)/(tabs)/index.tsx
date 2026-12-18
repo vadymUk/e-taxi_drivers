@@ -1,7 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -20,15 +21,35 @@ import {
   useSetOnline,
   useTrackingState,
 } from '@/features/driver/api';
+import { openRidesKey, useOpenRides } from '@/features/orders/api';
+import { OrderCard } from '@/features/orders/order-card';
+import { useTheme } from '@/hooks/use-theme';
+import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
+import { formatKm } from '@/lib/format';
 
 export default function OrdersScreen() {
   const { t } = useTranslation();
-  const { profile } = useAuth();
+  const theme = useTheme();
+  const queryClient = useQueryClient();
+  const { profile, session } = useAuth();
   const status = profile?.driver_status;
+  const feed = useOpenRides();
+  const settings = useDriverSettings();
+
+  const onRefresh = () => {
+    void settings.refetch();
+    void queryClient.invalidateQueries({ queryKey: openRidesKey(session?.user.id) });
+  };
 
   return (
-    <TabScreen title={t('orders.title')}>
+    <TabScreen
+      title={t('orders.title')}
+      refreshControl={
+        status === 'approved' ? (
+          <RefreshControl refreshing={feed.isRefetching} onRefresh={onRefresh} tintColor={theme.textSecondary} />
+        ) : undefined
+      }>
       {status === 'suspended' ? (
         <InfoCard title={t('orders.suspendedTitle')} text={t('orders.suspendedText')} />
       ) : status !== 'approved' ? (
@@ -40,15 +61,71 @@ export default function OrdersScreen() {
       ) : (
         <>
           <OnlineCard />
-          {/* Stage 4: the list of open rides nearby. */}
-          <EmptyState
-            icon={{ ios: 'car', android: 'local_taxi', web: 'local_taxi' }}
-            title={t('common.comingSoon')}
-            hint={t('orders.placeholder')}
-          />
+          <OrdersList />
         </>
       )}
     </TabScreen>
+  );
+}
+
+/** The open requests nearby, or why there are none. */
+function OrdersList() {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const language = useLanguage();
+  const settings = useDriverSettings();
+  const feed = useOpenRides();
+
+  if (!settings.data?.is_online) {
+    return (
+      <EmptyState
+        icon={{ ios: 'moon.zzz', android: 'bedtime', web: 'bedtime' }}
+        title={t('orders.offlineTitle')}
+        hint={t('orders.offlineListHint')}
+      />
+    );
+  }
+  if (feed.isPending) {
+    return <ActivityIndicator color={theme.textSecondary} style={styles.loader} />;
+  }
+  if (feed.isError) {
+    return (
+      <View style={styles.group}>
+        <ThemedText themeColor="danger">{errorMessage(feed.error)}</ThemedText>
+        <Button title={t('common.retry')} variant="secondary" onPress={() => feed.refetch()} />
+      </View>
+    );
+  }
+  if (!feed.data.position) {
+    // Online, but the first position has not reached the server yet (or
+    // cannot: no permission, location off; the card above says what to do).
+    return (
+      <EmptyState
+        icon={{ ios: 'location.slash', android: 'location_searching', web: 'location_searching' }}
+        title={t('orders.noPositionTitle')}
+        hint={t('orders.noPositionHint')}
+      />
+    );
+  }
+  if (feed.data.rides.length === 0) {
+    return (
+      <EmptyState
+        icon={{ ios: 'car', android: 'local_taxi', web: 'local_taxi' }}
+        title={t('orders.emptyTitle')}
+        hint={t('orders.emptyHint', { km: formatKm(feed.data.radiusKm * 1000, language) })}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.list}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {t('orders.found', { count: feed.data.rides.length, km: formatKm(feed.data.radiusKm * 1000, language) })}
+      </ThemedText>
+      {feed.data.rides.map((ride) => (
+        <OrderCard key={ride.id} ride={ride} />
+      ))}
+    </View>
   );
 }
 
@@ -208,5 +285,11 @@ const styles = StyleSheet.create({
   },
   group: {
     gap: Spacing.two,
+  },
+  list: {
+    gap: Spacing.three,
+  },
+  loader: {
+    paddingVertical: Spacing.six,
   },
 });
