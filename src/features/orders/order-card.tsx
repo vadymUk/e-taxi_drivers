@@ -72,6 +72,26 @@ export function myOfferLabel(t: TFunction, ride: OpenRideNearby, language: Langu
   return state === 'passengerCountered' ? t('order.passengerCountered', { price }) : t('order.myOffer', { price });
 }
 
+/**
+ * The passenger's route as they chose it, both addresses in full: the driver
+ * decides from them whether the trip suits.
+ */
+export function RouteLines({ from, to }: { from: string; to: string }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.routeLines}>
+      <ThemedText>
+        <ThemedText type="smallBold" themeColor="textSecondary">{`${t('order.from')}: `}</ThemedText>
+        {from}
+      </ThemedText>
+      <ThemedText>
+        <ThemedText type="smallBold" themeColor="textSecondary">{`${t('order.to')}: `}</ThemedText>
+        {to}
+      </ThemedText>
+    </View>
+  );
+}
+
 export function OrderCard({ ride }: { ride: OpenRideNearby }) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -97,9 +117,7 @@ export function OrderCard({ ride }: { ride: OpenRideNearby }) {
         </ThemedText>
       </View>
 
-      {/* Whole addresses: the driver decides from them whether the trip suits. */}
-      <ThemedText>{ride.pickup_address}</ThemedText>
-      <ThemedText themeColor="textSecondary">→ {ride.dropoff_address}</ThemedText>
+      <RouteLines from={ride.pickup_address} to={ride.dropoff_address} />
 
       <ThemedText type="small">
         {[whenLabel(t, ride, language), trip].filter(Boolean).join(' · ')}
@@ -123,6 +141,9 @@ export function OrderCard({ ride }: { ride: OpenRideNearby }) {
 }
 
 const styles = StyleSheet.create({
+  routeLines: {
+    gap: Spacing.half,
+  },
   card: {
     borderRadius: Radius.large,
     borderWidth: 2,

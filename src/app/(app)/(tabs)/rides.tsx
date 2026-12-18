@@ -10,6 +10,7 @@ import { TabScreen } from '@/components/ui/tab-screen';
 import { Radius, Spacing } from '@/constants/theme';
 import { useUnreadCounts } from '@/features/chat/api';
 import type { ActiveRideStatus } from '@/features/orders/api';
+import { RouteLines } from '@/features/orders/order-card';
 import { useMyRides, type MyRide } from '@/features/rides/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
@@ -114,8 +115,7 @@ function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: numb
         </ThemedText>
         <ThemedText type="smallBold">{formatPrice(price, language)}</ThemedText>
       </View>
-      <ThemedText>{ride.pickup_address}</ThemedText>
-      <ThemedText themeColor="textSecondary">→ {ride.dropoff_address}</ThemedText>
+      <RouteLines from={ride.pickup_address} to={ride.dropoff_address} />
       <ThemedText type="small" themeColor="textSecondary">
         {[
           ride.scheduled_at ? formatDateTime(new Date(ride.scheduled_at), language) : t('rides.asap'),
