@@ -200,6 +200,7 @@
 - ✅ **Доступ до БД із цієї папки** (2026-12-16): працює через конектор Supabase з акаунта claude.ai (проєкт `e-taxi`, `jksoulxglseutwohrvyg`): SQL, міграції, Edge Functions, генерація типів. Локальний `.mcp.json` видалено на прохання власника. Запасний шлях — `SUPABASE_DB_URL` з `.env.local`.
 - ⬜ **Тестування**: акаунт водія на другому пристрої або dev-скрипти пасажира з етапу 1 (спершу один раз `../MyFirstApp/supabase/dev/seed_test_passenger.sql` у SQL Editor; опис — у README пасажира).
 - ✅ **Етап 3** (2026-12-18): нова dev-збірка Android (змінилися дозволи: без `ACCESS_BACKGROUND_LOCATION`).
+- ⬜ **Перед першою збіркою `preview` / `production`** (EAS → проєкт `e-taxi-drivers` → Environment variables): додати середовища `preview` і `production` до двох змінних, які зараз є лише в `development`: `GOOGLE_SERVICES_JSON` (тип «файл», secret — той самий `google-services.json`; без неї збірка пройде, але push на Android не працюватиме) і `GOOGLE_MAPS_ANDROID_API_KEY` (sensitive; без неї мапа буде порожня). Ключ FCM V1 і ключ підпису Android в EAS спільні для всіх профілів — їх повторювати не треба. Для збірки з Google Play додатково: SHA-1 ключа підпису з Play Console — до обмежень ключа Google Maps (див. «Етап 12»).
 - ⬜ **Перед релізом**: політика конфіденційності з даними водія (авто, геопозиція «на лінії»); платний Apple Developer для iOS; декларація foreground service (location) у Google Play.
 
 ## Ризики
