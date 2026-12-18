@@ -25,6 +25,8 @@ import {
   NEXT_STATUS,
   useAdvanceRideStatus,
 } from '@/features/rides/api';
+import { canRate, RATE_WINDOW_DAYS, useMyRating } from '@/features/ratings/api';
+import { Stars, StarsInput } from '@/features/ratings/stars';
 import { RideProgress } from '@/features/rides/ride-progress';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
@@ -141,6 +143,7 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textSecondary} />}>
         <StatusBlock order={order} offer={offer} />
+        {mine && status === 'completed' ? <RateBlock order={order} /> : null}
         {tracked ? <TrackingWarning /> : null}
         {status === 'driver_arrived' && mine ? <ArrivedCheck order={order} /> : null}
 
@@ -321,6 +324,43 @@ function StatusBlock({ order, offer }: { order: Order; offer: MyOffer | undefine
   );
 }
 
+/** After a completed ride: the driver's own rating of the passenger, or stars to rate while the window is open. */
+function RateBlock({ order }: { order: Order }) {
+  const { t } = useTranslation();
+  const myRating = useMyRating(order.id);
+
+  if (myRating.isPending || myRating.isError) return null;
+
+  if (myRating.data) {
+    return (
+      <Section title={t('ride.yourRating')}>
+        <View style={styles.rating}>
+          <Stars value={myRating.data.stars} size={20} />
+          {myRating.data.comment ? <ThemedText>{myRating.data.comment}</ThemedText> : null}
+        </View>
+      </Section>
+    );
+  }
+
+  if (!canRate(order)) return null;
+
+  return (
+    <Section title={t('ride.rateTitle')}>
+      <View style={[styles.rating, styles.rateNow]}>
+        <StarsInput
+          value={0}
+          onChange={(stars) =>
+            router.push({ pathname: '/ride/[id]/rate', params: { id: order.id, stars: String(stars) } })
+          }
+        />
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('ride.rateHint', { count: RATE_WINDOW_DAYS })}
+        </ThemedText>
+      </View>
+    </Section>
+  );
+}
+
 /** At the pickup: count the people and the bags before starting. */
 function ArrivedCheck({ order }: { order: Order }) {
   const { t } = useTranslation();
@@ -422,6 +462,13 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
+  },
+  rating: {
+    gap: Spacing.two,
+    paddingVertical: Spacing.three,
+  },
+  rateNow: {
+    alignItems: 'center',
   },
   priceRow: {
     gap: Spacing.half,

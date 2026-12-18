@@ -12,6 +12,7 @@ import { PRIVACY_POLICY_URL } from '@/constants/links';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useMyVehicle } from '@/features/driver/api';
+import { useMyDriverRating } from '@/features/ratings/api';
 import { useTheme } from '@/hooks/use-theme';
 import { setLanguage, SUPPORTED_LANGUAGES, useLanguage, type Language } from '@/i18n';
 import { supabase } from '@/lib/supabase';
@@ -27,7 +28,11 @@ export default function ProfileScreen() {
   // A hook, not currentLanguage(): the React Compiler caches a plain call, so the selection would never update.
   const language = useLanguage();
 
+  // Fresh from the server (a new rating changes it); the profile loaded at sign-in until then.
+  const fresh = useMyDriverRating().data;
+
   if (!profile) return null;
+  const rating = fresh ?? profile;
 
   async function changeLanguage(next: Language) {
     if (next === language) return;
@@ -47,7 +52,11 @@ export default function ProfileScreen() {
 
   return (
     <TabScreen title={t('profile.title')}>
-      <ThemedView type="backgroundElement" style={styles.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint={t('profile.ratingDetails')}
+        onPress={() => router.push('/my-rating')}
+        style={({ pressed }) => [styles.card, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
         <ThemedText type="subtitle">{profile.full_name}</ThemedText>
         <View style={styles.ratingRow}>
           <SymbolView
@@ -55,16 +64,21 @@ export default function ProfileScreen() {
             tintColor={theme.tint}
             size={18}
           />
-          <ThemedText>
-            {profile.driver_rating_count > 0
-              ? `${Number(profile.driver_rating_avg).toFixed(1)} · ${t('profile.rides', { count: profile.driver_rides_completed })}`
+          <ThemedText style={styles.linkLabel}>
+            {rating.driver_rating_count > 0
+              ? `${Number(rating.driver_rating_avg).toFixed(1)} · ${t('profile.rides', { count: rating.driver_rides_completed })}`
               : t('profile.noRating')}
           </ThemedText>
+          <SymbolView
+            name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+            tintColor={theme.textSecondary}
+            size={14}
+          />
         </View>
         <ThemedText type="small" themeColor="textSecondary">
           {t('profile.ratingAsDriver')}
         </ThemedText>
-      </ThemedView>
+      </Pressable>
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>

@@ -18,8 +18,10 @@ const REFRESH_MS = 60_000;
 // `!inner` + the driver_id filter keep only requests the driver made an offer
 // on. The account is shared with the passenger app, and RLS would otherwise
 // also return the user's own rides as a passenger with other drivers' offers.
-const MY_RIDES_SELECT = `id, status, driver_id, pickup_address, dropoff_address, scheduled_at, price_eur, final_price_eur, expires_at, created_at,
+// `my_rating`: RLS returns only ratings the user gave, so it is empty until the driver rates.
+const MY_RIDES_SELECT = `id, status, driver_id, pickup_address, dropoff_address, scheduled_at, price_eur, final_price_eur, expires_at, created_at, completed_at,
   passenger:profiles!rides_passenger_id_fkey(full_name),
+  my_rating:ratings(stars),
   offers:ride_offers!ride_offers_ride_id_fkey!inner(id, status, price_eur, last_proposed_by)`;
 
 function myRidesQuery(userId: string) {

@@ -11,6 +11,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useUnreadCounts } from '@/features/chat/api';
 import type { ActiveRideStatus } from '@/features/orders/api';
 import { RouteLines } from '@/features/orders/order-card';
+import { needsRating } from '@/features/ratings/api';
 import { useMyRides, type MyRide } from '@/features/rides/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
@@ -98,7 +99,9 @@ function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: numb
       ? t('rides.newMessages', { count: unreadMessages })
       : ride.phase === 'passengerCountered'
         ? t('rides.passengerOffers', { price: formatPrice(price, language) })
-        : null;
+        : ride.phase === 'completed' && needsRating(ride)
+          ? t('rides.ratePassenger')
+          : null;
 
   return (
     <Pressable
