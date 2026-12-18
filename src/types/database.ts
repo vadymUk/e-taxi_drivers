@@ -342,12 +342,12 @@ export type Database = {
       };
       /** Needs name, phone, consent and an active car. Raises profile_incomplete, no_vehicle, driver_suspended. */
       become_driver: { Args: Record<string, never>; Returns: Database['public']['Enums']['driver_status'] };
-      /** Going online needs an approved driver; radius 1…50 km (omitted = keep). Offline forgets the position. */
+      /** Going online needs an approved driver; radius 1…300 km (omitted = keep). Offline forgets the position. */
       set_driver_online: {
         Args: { p_online: boolean; p_radius_km?: number | null };
         Returns: Database['public']['Tables']['driver_settings']['Row'];
       };
-      /** Open rides with the pickup within the radius (max 50 km), nearest first. */
+      /** Open rides with the pickup within the radius (max 300 km), nearest first. */
       get_open_rides_nearby: {
         Args: { p_lat: number; p_lng: number; p_radius_km?: number };
         Returns: {

@@ -276,7 +276,7 @@ const en: typeof uk = {
     no_vehicle: 'Add your car first',
     driver_suspended: 'Driver access is suspended',
     not_approved_driver: 'Add your car first to become a driver',
-    invalid_radius: 'The radius must be 1 to 50 km',
+    invalid_radius: 'The radius must be 1 to 300 km',
     invalid_location: 'Could not determine your location',
     offer_rejected: 'The passenger has already declined your offer on this request',
     blocked: 'You can’t interact with this passenger',

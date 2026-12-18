@@ -12,8 +12,8 @@ import {
 import { supabase } from '@/lib/supabase';
 import type { DriverSettings, Vehicle } from '@/types/database';
 
-export const RADIUS_OPTIONS = [5, 10, 20, 50] as const;
-export const DEFAULT_RADIUS_KM = 10;
+export const RADIUS_OPTIONS = [30, 75, 150, 300] as const;
+export const DEFAULT_RADIUS_KM = 30;
 
 const vehicleKey = (userId: string | undefined) => ['my-vehicle', userId] as const;
 const settingsKey = (userId: string | undefined) => ['driver-settings', userId] as const;
