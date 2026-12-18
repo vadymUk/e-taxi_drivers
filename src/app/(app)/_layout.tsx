@@ -38,7 +38,9 @@ export default function AppLayout() {
       <Stack.Screen name="order/[id]/index" options={{ title: t('order.title') }} />
       <Stack.Screen name="order/[id]/offer" options={{ ...modalOptions, title: t('offer.title') }} />
       <Stack.Screen name="user/[id]" options={{ ...modalOptions, title: t('passengerProfile.title') }} />
+      <Stack.Screen name="ride/[id]/index" options={{ title: t('ride.title') }} />
       <Stack.Screen name="ride/[id]/chat" options={{ title: t('chat.title') }} />
+      <Stack.Screen name="ride/[id]/cancel" options={{ ...modalOptions, title: t('stepBack.title') }} />
     </Stack>
   );
 }

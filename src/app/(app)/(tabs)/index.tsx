@@ -19,6 +19,7 @@ import {
   useDriverSettings,
   useRequestAlwaysPermission,
   useSetOnline,
+  useTrackedRide,
   useTrackingState,
 } from '@/features/driver/api';
 import { openRidesKey, useOpenRides } from '@/features/orders/api';
@@ -194,12 +195,13 @@ function TrackingStatus({ online, onRetry }: { online: boolean; onRetry: () => v
   const { t } = useTranslation();
   const tracking = useTrackingState();
   const requestAlways = useRequestAlwaysPermission();
+  const trackedRide = useTrackedRide().data;
   const state = tracking.data;
 
   if (!online) {
     return (
       <ThemedText type="small" themeColor="textSecondary">
-        {t('orders.offlineHint')}
+        {trackedRide ? t('orders.offlineRideHint') : t('orders.offlineHint')}
       </ThemedText>
     );
   }

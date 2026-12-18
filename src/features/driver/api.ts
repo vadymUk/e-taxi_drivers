@@ -5,10 +5,14 @@ import { AppState, Platform } from 'react-native';
 
 import { myProfileKey, useAuth } from '@/features/auth/auth-provider';
 import {
+  fetchTrackedRide,
+  forgetDriverLocation,
   isDriverTrackingStarted,
   startDriverTracking,
   stopDriverTracking,
+  type TrackingMode,
 } from '@/features/driver/location-task';
+import { useRealtimeRefresh } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase';
 import type { DriverSettings, Vehicle } from '@/types/database';
 
@@ -17,7 +21,9 @@ export const DEFAULT_RADIUS_KM = 30;
 
 const vehicleKey = (userId: string | undefined) => ['my-vehicle', userId] as const;
 const settingsKey = (userId: string | undefined) => ['driver-settings', userId] as const;
-const trackingKey = ['driver-tracking'] as const;
+export const trackingKey = ['driver-tracking'] as const;
+export const trackedRideKey = (userId: string | undefined) => ['tracked-ride', userId] as const;
+const myPositionKey = (userId: string | undefined) => ['my-position', userId] as const;
 
 // ---------------------------------------------------------------------------
 // Vehicle
@@ -117,6 +123,8 @@ async function setOnlineOnServer(online: boolean, radiusKm?: number) {
  * Going online first starts the location updates (asking for the permission),
  * then tells the server. Going offline stops the updates first, so a late
  * update cannot bring back the position the server has just forgotten.
+ * During a ride the passenger follows the driver: the updates keep running in
+ * the ride mode whatever the switch says (the server keeps the position too).
  */
 export function useSetOnline() {
   const { session } = useAuth();
@@ -125,18 +133,20 @@ export function useSetOnline() {
 
   return useMutation({
     mutationFn: async ({ online, radiusKm }: { online: boolean; radiusKm?: number }) => {
+      if (!userId) throw new Error('not_authenticated');
+      const ride = await fetchTrackedRide(userId);
       if (online) {
-        const started = await startDriverTracking({ prompt: true });
+        const started = await startDriverTracking({ prompt: true, mode: ride ? 'ride' : 'online' });
         if (started === 'services_off') throw new Error('location_off');
         if (started !== 'started') throw new Error('location_denied');
         try {
           return await setOnlineOnServer(true, radiusKm);
         } catch (e) {
-          await stopDriverTracking();
+          if (!ride) await stopDriverTracking();
           throw e;
         }
       }
-      await stopDriverTracking();
+      if (!ride) await stopDriverTracking();
       return setOnlineOnServer(false, radiusKm);
     },
     onSuccess: (row) => {
@@ -193,31 +203,98 @@ function useAppActive() {
 }
 
 /**
- * Keeps the location updates in step with the server's "online" flag: after a
- * restart they resume (only while the app is open: Android starts its
- * foreground service only then), and they stop when the driver is offline.
- * A driver who is no longer approved (suspended) is taken offline.
+ * Keeps the location updates in step with the server: the ride mode while the
+ * passenger follows the driver (on the way, arrived, in progress), the online
+ * mode while the driver is online, none otherwise. After a restart they resume
+ * (only while the app is open: Android starts its foreground service only
+ * then). When a ride ends and the driver is offline, the updates stop and the
+ * last position is deleted. A driver who is no longer approved (suspended) is
+ * taken offline.
  */
 export function useDriverTrackingSync() {
-  const { profile } = useAuth();
+  const { session, profile } = useAuth();
   const settings = useDriverSettings();
+  const trackedRide = useTrackedRide();
   const setOnline = useSetOnline();
   const queryClient = useQueryClient();
   const appActive = useAppActive();
 
+  const userId = session?.user.id;
   const isOnline = settings.data?.is_online;
+  const hasRide = trackedRide.data === undefined ? undefined : trackedRide.data !== null;
   const driverStatus = profile?.driver_status;
   const { mutate } = setOnline;
 
   useEffect(() => {
-    if (!appActive || isOnline === undefined || !driverStatus) return;
+    if (!appActive || !userId || isOnline === undefined || hasRide === undefined || !driverStatus) return;
     if (isOnline && driverStatus !== 'approved') {
       mutate({ online: false });
       return;
     }
-    const sync = isOnline ? startDriverTracking({ prompt: false }) : stopDriverTracking();
+    const mode: TrackingMode | null = hasRide ? 'ride' : isOnline ? 'online' : null;
+    const sync = mode
+      ? startDriverTracking({ prompt: false, mode })
+      : stopDriverTracking().then((stopped) => (stopped ? forgetDriverLocation(userId) : undefined));
     sync
       .catch((e: unknown) => console.warn('[driver-location] sync failed', e))
       .finally(() => queryClient.invalidateQueries({ queryKey: trackingKey }));
-  }, [appActive, isOnline, driverStatus, mutate, queryClient]);
+  }, [appActive, userId, isOnline, hasRide, driverStatus, mutate, queryClient]);
+}
+
+// ---------------------------------------------------------------------------
+// The ride the passenger follows, and the driver's own position
+// ---------------------------------------------------------------------------
+
+/**
+ * The driver's ride that is on the way, arrived or in progress (null: none).
+ * Live: the driver's rides and offers (a passenger who drops the driver
+ * changes the offer, and the ride no longer carries the driver's id).
+ */
+export function useTrackedRide() {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const userId = session?.user.id;
+
+  useRealtimeRefresh(
+    [
+      { table: 'rides', filter: `driver_id=eq.${userId}` },
+      { table: 'ride_offers', filter: `driver_id=eq.${userId}` },
+    ],
+    () => void queryClient.invalidateQueries({ queryKey: trackedRideKey(userId) }),
+    !!userId,
+  );
+
+  return useQuery({
+    queryKey: trackedRideKey(userId),
+    enabled: !!userId,
+    queryFn: () => fetchTrackedRide(userId!),
+  });
+}
+
+/** The driver's last shared position, live: the dot on the ride map. */
+export function useMyPosition(enabled: boolean) {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const userId = session?.user.id;
+  const on = enabled && !!userId;
+
+  useRealtimeRefresh(
+    [{ table: 'driver_locations', filter: `driver_id=eq.${userId}` }],
+    () => void queryClient.invalidateQueries({ queryKey: myPositionKey(userId) }),
+    on,
+  );
+
+  return useQuery({
+    queryKey: myPositionKey(userId),
+    enabled: on,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('driver_locations')
+        .select('lat, lng, updated_at')
+        .eq('driver_id', userId!)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
 }

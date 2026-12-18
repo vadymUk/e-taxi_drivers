@@ -1,10 +1,13 @@
 import type { QueryData } from '@supabase/supabase-js';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/features/auth/auth-provider';
-import { orderPhase, type OrderPhase } from '@/features/orders/api';
+import { trackedRideKey, trackingKey } from '@/features/driver/api';
+import { startDriverTracking, TRACKED_RIDE_STATUSES, type TrackingStartResult } from '@/features/driver/location-task';
+import { orderKey, orderPhase, type ActiveRideStatus, type OrderPhase } from '@/features/orders/api';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase';
+import type { RideStatus } from '@/types/database';
 
 export const myRidesKey = (userId: string | undefined) => ['my-rides', userId] as const;
 
@@ -89,5 +92,82 @@ export function useMyRides() {
       const now = Date.now();
       return groupMyRides(data.map((ride) => ({ ...ride, phase: orderPhase(ride, userId, now) })));
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The ride itself: status buttons and stepping back
+// ---------------------------------------------------------------------------
+
+/** The steps of an assigned ride, in order (the progress bar). */
+export const PROGRESS_STEPS = [
+  'assigned',
+  'driver_en_route',
+  'driver_arrived',
+  'in_progress',
+  'completed',
+] as const satisfies readonly RideStatus[];
+
+/** What the main button moves the ride to: on the way → arrived → start → finish. */
+export const NEXT_STATUS = {
+  assigned: 'driver_en_route',
+  driver_en_route: 'driver_arrived',
+  driver_arrived: 'in_progress',
+  in_progress: 'completed',
+} as const satisfies Record<ActiveRideStatus, RideStatus>;
+
+/** The driver can still step back (cancel_ride): not once the passenger is in the car. */
+export const DRIVER_CANCELLABLE_STATUSES = [
+  'assigned',
+  'driver_en_route',
+  'driver_arrived',
+] as const satisfies readonly RideStatus[];
+
+export function isTrackedRideStatus(status: RideStatus) {
+  return (TRACKED_RIDE_STATUSES as readonly RideStatus[]).includes(status);
+}
+
+function useInvalidateRide(rideId: string) {
+  const queryClient = useQueryClient();
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: orderKey(rideId) }),
+      queryClient.invalidateQueries({ queryKey: myRidesKey(userId) }),
+      queryClient.invalidateQueries({ queryKey: trackedRideKey(userId) }),
+      queryClient.invalidateQueries({ queryKey: trackingKey }),
+    ]);
+}
+
+/**
+ * Moves the ride one step on (advance_ride_status). From "on the way" the
+ * passenger follows the driver: the location updates switch to the ride mode
+ * right away, asking for the permission if needed. The result says whether
+ * they run, so the screen can warn when the passenger cannot see the driver.
+ */
+export function useAdvanceRideStatus(rideId: string) {
+  const invalidate = useInvalidateRide(rideId);
+
+  return useMutation({
+    mutationFn: async (status: RideStatus): Promise<TrackingStartResult | null> => {
+      const { error } = await supabase.rpc('advance_ride_status', { p_ride_id: rideId, p_status: status });
+      if (error) throw error;
+      return isTrackedRideStatus(status) ? startDriverTracking({ prompt: true, mode: 'ride' }) : null;
+    },
+    onSettled: invalidate,
+  });
+}
+
+/** The driver steps back with a reason: the request opens again for other drivers. */
+export function useDriverCancelRide(rideId: string) {
+  const invalidate = useInvalidateRide(rideId);
+
+  return useMutation({
+    mutationFn: async (reason: string) => {
+      const { error } = await supabase.rpc('cancel_ride', { p_ride_id: rideId, p_reason: reason });
+      if (error) throw error;
+    },
+    onSettled: invalidate,
   });
 }

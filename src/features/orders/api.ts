@@ -95,8 +95,10 @@ export const offerEventsKey = (offerId?: string) =>
 const ORDER_SELECT = `id, status, driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
   distance_m, duration_s, scheduled_at, passengers_count, children_count, child_seat_needed, luggage_small, luggage_large,
   has_pets, pets_note, payment_method, comment, price_eur, final_price_eur, accepted_offer_id, expires_at,
+  cancel_reason, cancelled_by,
   passenger:profiles!rides_passenger_id_fkey(id, full_name, passenger_rating_avg, passenger_rating_count, passenger_rides_completed),
-  offers:ride_offers!ride_offers_ride_id_fkey(id, price_eur, last_proposed_by, eta_min, message, status, updated_at)`;
+  offers:ride_offers!ride_offers_ride_id_fkey(id, price_eur, last_proposed_by, eta_min, message, status, updated_at),
+  cancellations:ride_cancellations(id, offer_id, party, reason, reopened, created_at)`;
 
 function orderQuery(rideId: string) {
   return supabase.from('rides').select(ORDER_SELECT).eq('id', rideId).maybeSingle();

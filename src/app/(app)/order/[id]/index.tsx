@@ -11,7 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Section } from '@/components/ui/section';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
-import { useCallContact, useUnreadCounts } from '@/features/chat/api';
+import { useUnreadCounts } from '@/features/chat/api';
 import { RouteMap } from '@/features/map/route-map';
 import { formatEta, useCounterOffer, useOfferEvents, useWithdrawOffer } from '@/features/offers/api';
 import {
@@ -24,6 +24,7 @@ import {
   type OrderPhase,
 } from '@/features/orders/api';
 import { passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
+import { OrderDetailsSection } from '@/features/orders/order-details';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
@@ -92,7 +93,6 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const position = useOpenRides().data?.position ?? null;
   const counter = useCounterOffer(order.id);
   const withdraw = useWithdrawOffer(order.id);
-  const call = useCallContact(order.id);
   const unread = useUnreadCounts().data ?? {};
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -101,20 +101,15 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const live =
     phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || phase === 'accepted';
   const agreed = phase === 'accepted' || phase === 'completed';
-  // The chat of the accepted offer: open while the ride runs, readable afterwards.
-  const chatOfferId = offer?.status === 'accepted' ? offer.id : null;
-  const unreadMessages = chatOfferId ? (unread[chatOfferId] ?? 0) : 0;
+  // Chosen by the passenger: the ride screen has the status buttons, chat and call.
+  const chosen = offer?.status === 'accepted';
+  const unreadMessages = chosen ? (unread[offer.id] ?? 0) : 0;
   const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
   const dropoff = { lat: order.dropoff_lat, lng: order.dropoff_lng };
   const openRoute = () =>
     void openRouteInGoogleMaps(pickup, dropoff).catch((e: unknown) => Alert.alert(errorMessage(e)));
   const trip = tripLabel(t, order, language);
   const busy = counter.isPending || withdraw.isPending;
-
-  const luggage =
-    order.luggage_small + order.luggage_large > 0
-      ? t('order.luggageValue', { small: order.luggage_small, large: order.luggage_large })
-      : t('order.none');
 
   const openOfferSheet = (mode: 'offer' | 'counter') =>
     router.push({ pathname: '/order/[id]/offer', params: { id: order.id, mode } });
@@ -225,49 +220,20 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
           </Section>
         ) : null}
 
-        <Section title={t('order.details')}>
-          <Row label={t('order.when')} value={whenLabel(t, order, language)} />
-          <Row label={t('order.passengers')} value={String(order.passengers_count)} />
-          {order.children_count > 0 ? (
-            <Row
-              label={t('order.children')}
-              value={
-                order.child_seat_needed
-                  ? `${order.children_count}, ${t('order.childSeatNeeded')}`
-                  : String(order.children_count)
-              }
-            />
-          ) : null}
-          <Row label={t('order.luggage')} value={luggage} />
-          {order.has_pets ? <Row label={t('order.pets')} value={order.pets_note ?? t('order.petsYes')} /> : null}
-          <Row label={t('order.payment')} value={t(`order.payment_${order.payment_method}`)} />
-          {order.comment ? <Row label={t('order.comment')} value={order.comment} /> : null}
-        </Section>
+        <OrderDetailsSection order={order} />
       </ScrollView>
 
-      {phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || chatOfferId || actionError ? (
+      {phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || chosen || actionError ? (
         <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
           {actionError ? (
             <ThemedText type="small" themeColor="danger">
               {actionError}
             </ThemedText>
           ) : null}
-          {chatOfferId ? (
+          {chosen ? (
             <Button
-              title={unreadMessages > 0 ? t('order.chatUnread', { count: unreadMessages }) : t('order.chat')}
-              variant={phase === 'accepted' ? 'primary' : 'outline'}
-              onPress={() => router.push({ pathname: '/ride/[id]/chat', params: { id: order.id } })}
-            />
-          ) : null}
-          {phase === 'accepted' ? (
-            <Button
-              title={t('order.call')}
-              variant="secondary"
-              loading={call.isPending}
-              onPress={() => {
-                setActionError(null);
-                call.mutate(undefined, { onError: (e) => setActionError(errorMessage(e)) });
-              }}
+              title={unreadMessages > 0 ? t('order.openRideUnread', { count: unreadMessages }) : t('order.openRide')}
+              onPress={() => router.replace({ pathname: '/ride/[id]', params: { id: order.id } })}
             />
           ) : null}
           {phase === 'open' ? (
@@ -395,19 +361,6 @@ function PriceHistory({ offerId }: { offerId: string }) {
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.row}>
-      <ThemedText type="small" themeColor="textSecondary">
-        {label}
-      </ThemedText>
-      <ThemedText type="small" style={styles.value}>
-        {value}
-      </ThemedText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
@@ -468,10 +421,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.three,
     paddingVertical: Spacing.one,
-  },
-  value: {
-    flexShrink: 1,
-    textAlign: 'right',
   },
   footer: {
     paddingHorizontal: Spacing.three,

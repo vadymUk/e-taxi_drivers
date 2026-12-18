@@ -103,7 +103,10 @@ function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: numb
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push({ pathname: '/order/[id]', params: { id: ride.id } })}
+      // Once chosen, the ride screen; before that, the request and the offer.
+      onPress={() =>
+        router.push({ pathname: offer?.status === 'accepted' ? '/ride/[id]' : '/order/[id]', params: { id: ride.id } })
+      }
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: theme.backgroundElement, borderColor: badge ? theme.tint : 'transparent' },
