@@ -11,14 +11,15 @@ import { TabScreen } from '@/components/ui/tab-screen';
 import { PRIVACY_POLICY_URL } from '@/constants/links';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
+import { useMyVehicle } from '@/features/driver/api';
 import { useTheme } from '@/hooks/use-theme';
 import { setLanguage, SUPPORTED_LANGUAGES, useLanguage, type Language } from '@/i18n';
 import { supabase } from '@/lib/supabase';
 
 const LANGUAGE_NAMES: Record<Language, string> = { uk: 'Українська', en: 'English' };
 
-// Later stages add the vehicle (3), notifications (9), blocked passengers and
-// account deletion (11) to this screen.
+// Later stages add notifications (9), blocked passengers and account
+// deletion (11) to this screen.
 export default function ProfileScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -86,6 +87,8 @@ export default function ProfileScreen() {
         </ThemedText>
       </View>
 
+      <VehicleSection />
+
       <View style={styles.section}>
         <ThemedText type="smallBold" themeColor="textSecondary">
           {t('profile.language')}
@@ -120,6 +123,52 @@ export default function ProfileScreen() {
 
       <Button title={t('profile.signOut')} variant="danger" onPress={confirmSignOut} />
     </TabScreen>
+  );
+}
+
+/** The driver's car, or an invitation to add one (which also makes them a driver). */
+function VehicleSection() {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { profile } = useAuth();
+  const vehicle = useMyVehicle();
+  const car = vehicle.data;
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <ThemedText type="smallBold" themeColor="textSecondary">
+          {t('profile.vehicle')}
+        </ThemedText>
+        {car ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push('/vehicle')}>
+            <ThemedText type="smallBold" style={{ color: theme.text }}>
+              {t('profile.edit')}
+            </ThemedText>
+          </Pressable>
+        ) : null}
+      </View>
+      <ThemedView type="backgroundElement" style={styles.card}>
+        {car ? (
+          <>
+            <ThemedText type="subtitle">{`${car.make} ${car.model}`}</ThemedText>
+            <ThemedText themeColor="textSecondary">
+              {[car.color, car.plate, t(`vehicle.class_${car.class}`), t('vehicle.seatsCount', { count: car.seats })].join(' · ')}
+            </ThemedText>
+          </>
+        ) : vehicle.isPending ? null : (
+          <>
+            <ThemedText themeColor="textSecondary">{t('profile.noVehicle')}</ThemedText>
+            <Button title={t('orders.setupAction')} size="compact" onPress={() => router.push('/vehicle')} />
+          </>
+        )}
+        {profile?.driver_status === 'suspended' ? (
+          <ThemedText type="small" themeColor="danger">
+            {t('orders.suspendedTitle')}
+          </ThemedText>
+        ) : null}
+      </ThemedView>
+    </View>
   );
 }
 

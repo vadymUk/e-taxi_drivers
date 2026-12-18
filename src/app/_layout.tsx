@@ -1,4 +1,6 @@
 import '@/i18n';
+// Defines the background location task: it must exist as soon as the JS starts.
+import '@/features/driver/location-task';
 
 import { QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';

@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 
+import { goOfflineBeforeSignOut } from '@/features/driver/location-task';
 import { supabase } from '@/lib/supabase';
 import type { Profile, ProfilePrivate } from '@/types/database';
 
@@ -69,8 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profileError: profileQuery.error,
     refreshProfile: () => profileQuery.refetch(),
     signOut: async () => {
-      // While still signed in, later stages first go offline and stop the
-      // background location (stage 3) and remove this phone's push token (stage 9).
+      // While still signed in: stop sharing the position and go offline. Stage 9
+      // also removes this phone's push token here.
+      await goOfflineBeforeSignOut().catch((error: unknown) => console.warn('Going offline failed', error));
       await supabase.auth.signOut();
       queryClient.clear();
     },

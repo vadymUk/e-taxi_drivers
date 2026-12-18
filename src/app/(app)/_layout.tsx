@@ -1,4 +1,9 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { Platform, Pressable } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { useDriverTrackingSync } from '@/features/driver/api';
 
 // The tabs are always the base of this stack, so screens opened directly
 // (deep link, reload) still have a screen to go back to.
@@ -6,11 +11,30 @@ export const unstable_settings = {
   anchor: '(tabs)',
 };
 
+/** iOS modal sheets have no back button; swipe-down works, but a visible Close is clearer. */
+function CloseButton() {
+  const { t } = useTranslation();
+  return (
+    <Pressable accessibilityRole="button" hitSlop={12} onPress={() => router.back()}>
+      <ThemedText>{t('common.close')}</ThemedText>
+    </Pressable>
+  );
+}
+
+const modalOptions = {
+  presentation: 'modal',
+  headerLeft: Platform.OS === 'ios' ? () => <CloseButton /> : undefined,
+} as const;
+
 export default function AppLayout() {
+  const { t } = useTranslation();
+  useDriverTrackingSync();
+
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="profile-edit" options={{ presentation: 'modal', headerShown: false }} />
+      <Stack.Screen name="vehicle" options={{ ...modalOptions, title: t('vehicle.title') }} />
     </Stack>
   );
 }

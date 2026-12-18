@@ -76,7 +76,7 @@
           "locationWhenInUsePermission": "e-taxi drivers uses your location to show ride requests near you and the distance to the pickup point.",
           "locationAlwaysAndWhenInUsePermission": "While you are online or on a ride, e-taxi drivers shares your location in the background, so you get ride requests nearby and your passenger can see where you are. It stops when you go offline.",
           "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": true
         }
       ]
