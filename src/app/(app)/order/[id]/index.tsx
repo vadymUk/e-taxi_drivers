@@ -11,9 +11,18 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Section } from '@/components/ui/section';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
+import { useCallContact, useUnreadCounts } from '@/features/chat/api';
 import { RouteMap } from '@/features/map/route-map';
 import { formatEta, useCounterOffer, useOfferEvents, useWithdrawOffer } from '@/features/offers/api';
-import { orderPhase, useOpenRides, useOrder, type MyOffer, type Order, type OrderPhase } from '@/features/orders/api';
+import {
+  orderPhase,
+  useOpenRides,
+  useOrder,
+  type ActiveRideStatus,
+  type MyOffer,
+  type Order,
+  type OrderPhase,
+} from '@/features/orders/api';
 import { passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
@@ -82,11 +91,18 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const position = useOpenRides().data?.position ?? null;
   const counter = useCounterOffer(order.id);
   const withdraw = useWithdrawOffer(order.id);
+  const call = useCallContact(order.id);
+  const unread = useUnreadCounts().data ?? {};
   const [actionError, setActionError] = useState<string | null>(null);
 
   const phase = orderPhase(order, session?.user.id);
   const offer = order.offers[0] as MyOffer | undefined;
-  const live = typeof phase === 'string' && phase !== 'rejected';
+  const live =
+    phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || phase === 'accepted';
+  const agreed = phase === 'accepted' || phase === 'completed';
+  // The chat of the accepted offer: open while the ride runs, readable afterwards.
+  const chatOfferId = offer?.status === 'accepted' ? offer.id : null;
+  const unreadMessages = chatOfferId ? (unread[chatOfferId] ?? 0) : 0;
   const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
   const trip = tripLabel(t, order, language);
   const busy = counter.isPending || withdraw.isPending;
@@ -133,12 +149,12 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textSecondary} />}>
         <View style={styles.header}>
           <ThemedText type="title" style={styles.price}>
-            {formatPrice(Number(order.price_eur), language)}
+            {formatPrice(Number(agreed ? (order.final_price_eur ?? order.price_eur) : order.price_eur), language)}
           </ThemedText>
-          <ThemedText themeColor="textSecondary">{t('order.passengerPrice')}</ThemedText>
+          <ThemedText themeColor="textSecondary">{agreed ? t('order.agreedPrice') : t('order.passengerPrice')}</ThemedText>
         </View>
 
-        <PhaseCard phase={phase} offer={offer} />
+        <PhaseCard phase={phase} offer={offer} order={order} />
         {offer ? <PriceHistory offerId={offer.id} /> : null}
 
         {live ? (
@@ -203,12 +219,30 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
         </Section>
       </ScrollView>
 
-      {phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || actionError ? (
+      {phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || chatOfferId || actionError ? (
         <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
           {actionError ? (
             <ThemedText type="small" themeColor="danger">
               {actionError}
             </ThemedText>
+          ) : null}
+          {chatOfferId ? (
+            <Button
+              title={unreadMessages > 0 ? t('order.chatUnread', { count: unreadMessages }) : t('order.chat')}
+              variant={phase === 'accepted' ? 'primary' : 'outline'}
+              onPress={() => router.push({ pathname: '/ride/[id]/chat', params: { id: order.id } })}
+            />
+          ) : null}
+          {phase === 'accepted' ? (
+            <Button
+              title={t('order.call')}
+              variant="secondary"
+              loading={call.isPending}
+              onPress={() => {
+                setActionError(null);
+                call.mutate(undefined, { onError: (e) => setActionError(errorMessage(e)) });
+              }}
+            />
           ) : null}
           {phase === 'open' ? (
             <Button
@@ -256,11 +290,12 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
 }
 
 /** Where the negotiation stands, in one card. Nothing before the first offer. */
-function PhaseCard({ phase, offer }: { phase: OrderPhase; offer: MyOffer | undefined }) {
+function PhaseCard({ phase, offer, order }: { phase: OrderPhase; offer: MyOffer | undefined; order: Order }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const language = useLanguage();
   const price = offer ? formatPrice(Number(offer.price_eur), language) : '';
+  const agreedPrice = formatPrice(Number(order.final_price_eur ?? offer?.price_eur ?? order.price_eur), language);
 
   let title: string | null = null;
   let hint: string | null = null;
@@ -281,9 +316,13 @@ function PhaseCard({ phase, offer }: { phase: OrderPhase; offer: MyOffer | undef
   } else if (phase === 'rejected') {
     title = t('offer.rejected');
   } else if (phase === 'accepted') {
-    title = t('offer.accepted', { price });
-    hint = t('offer.acceptedHint');
+    title = t('offer.accepted', { price: agreedPrice });
+    hint = [t(`rideStatus.${order.status as ActiveRideStatus}`), order.scheduled_at ? whenLabel(t, order, language) : null]
+      .filter(Boolean)
+      .join(' · ');
     highlight = true;
+  } else if (phase === 'completed') {
+    title = t('offer.completed', { price: agreedPrice });
   } else {
     title = t(`offer.closed_${phase.closed}`);
   }

@@ -6,7 +6,7 @@ import { DEFAULT_RADIUS_KM, useDriverSettings } from '@/features/driver/api';
 import type { LatLng } from '@/lib/routing';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase';
-import type { OpenRideNearby } from '@/types/database';
+import type { OpenRideNearby, RideStatus } from '@/types/database';
 
 export type { OpenRideNearby };
 
@@ -94,7 +94,7 @@ export const offerEventsKey = (offerId?: string) =>
 // ride itself while it is open or while the driver has an offer on it.
 const ORDER_SELECT = `id, status, driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
   distance_m, duration_s, scheduled_at, passengers_count, children_count, child_seat_needed, luggage_small, luggage_large,
-  has_pets, pets_note, payment_method, comment, price_eur, expires_at,
+  has_pets, pets_note, payment_method, comment, price_eur, final_price_eur, accepted_offer_id, expires_at,
   passenger:profiles!rides_passenger_id_fkey(id, full_name, passenger_rating_avg, passenger_rating_count, passenger_rides_completed),
   offers:ride_offers!ride_offers_ride_id_fkey(id, price_eur, last_proposed_by, eta_min, message, status, updated_at)`;
 
@@ -111,7 +111,9 @@ export type MyOffer = Order['offers'][number];
  * - `waitingForPassenger`: the driver's price is the last word;
  * - `passengerCountered`: the passenger proposed another price, the driver answers;
  * - `rejected`: the passenger turned the driver down;
- * - `accepted`: the passenger chose this driver;
+ * - `accepted`: the passenger chose this driver and the ride is under way
+ *   (assigned … in progress);
+ * - `completed`: the driver took the passenger there;
  * - `closed`: cancelled, expired or given to another driver.
  */
 export type OrderPhase =
@@ -120,11 +122,31 @@ export type OrderPhase =
   | 'passengerCountered'
   | 'rejected'
   | 'accepted'
+  | 'completed'
   | { closed: 'cancelled' | 'expired' | 'taken' };
 
-export function orderPhase(order: Order, userId: string | undefined, now = Date.now()): OrderPhase {
+/** The ride has a driver and is not over yet: chat and call work in these. */
+export const ACTIVE_RIDE_STATUSES = ['assigned', 'driver_en_route', 'driver_arrived', 'in_progress'] as const satisfies readonly RideStatus[];
+export type ActiveRideStatus = (typeof ACTIVE_RIDE_STATUSES)[number];
+
+export function isActiveRideStatus(status: RideStatus): status is ActiveRideStatus {
+  return (ACTIVE_RIDE_STATUSES as readonly RideStatus[]).includes(status);
+}
+
+/** What `orderPhase` needs: the ride and the driver's own offer (RLS returns only that one). */
+export type PhaseInput = Pick<Order, 'status' | 'driver_id' | 'expires_at'> & {
+  offers: Pick<MyOffer, 'status' | 'last_proposed_by'>[];
+};
+
+export function orderPhase(order: PhaseInput, userId: string | undefined, now = Date.now()): OrderPhase {
   const offer = order.offers[0];
-  if (offer?.status === 'accepted' || (!!userId && order.driver_id === userId)) return 'accepted';
+  // An accepted offer stays "accepted" when the passenger later cancels for good,
+  // so the ride status decides how it ended.
+  if (offer?.status === 'accepted' || (!!userId && order.driver_id === userId)) {
+    if (order.status === 'completed') return 'completed';
+    if (order.status === 'cancelled') return { closed: 'cancelled' };
+    if (isActiveRideStatus(order.status)) return 'accepted';
+  }
   if (offer?.status === 'rejected') return 'rejected';
   if (order.status === 'cancelled') return { closed: 'cancelled' };
   if (order.status === 'expired' || (order.status === 'open' && new Date(order.expires_at).getTime() <= now)) {
