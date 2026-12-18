@@ -36,6 +36,8 @@ export default function AppLayout() {
       <Stack.Screen name="profile-edit" options={{ presentation: 'modal', headerShown: false }} />
       <Stack.Screen name="vehicle" options={{ ...modalOptions, title: t('vehicle.title') }} />
       <Stack.Screen name="order/[id]/index" options={{ title: t('order.title') }} />
+      <Stack.Screen name="order/[id]/offer" options={{ ...modalOptions, title: t('offer.title') }} />
+      <Stack.Screen name="user/[id]" options={{ ...modalOptions, title: t('passengerProfile.title') }} />
     </Stack>
   );
 }

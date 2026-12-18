@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -9,27 +10,25 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Section } from '@/components/ui/section';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useAuth } from '@/features/auth/auth-provider';
 import { RouteMap } from '@/features/map/route-map';
-import { useOpenRide, type OpenRideNearby } from '@/features/orders/api';
-import {
-  myOfferLabel,
-  passengerRatingLabel,
-  tripLabel,
-  whenLabel,
-} from '@/features/orders/order-card';
+import { useCounterOffer, useOfferEvents, useWithdrawOffer } from '@/features/offers/api';
+import { orderPhase, useOpenRides, useOrder, type MyOffer, type Order, type OrderPhase } from '@/features/orders/api';
+import { passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
-import { formatKm, formatPrice } from '@/lib/format';
+import { formatKm, formatPrice, formatTime } from '@/lib/format';
+import { straightDistanceM } from '@/lib/geo';
 import { personName } from '@/lib/names';
 
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation();
   const theme = useTheme();
-  const { feed, ride } = useOpenRide(id);
+  const order = useOrder(id);
 
-  if (feed.isPending && feed.fetchStatus !== 'idle') {
+  if (order.isPending) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
         <ActivityIndicator color={theme.textSecondary} />
@@ -37,19 +36,19 @@ export default function OrderScreen() {
     );
   }
 
-  if (feed.isError && !ride) {
+  if (order.isError) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
         <ThemedText themeColor="danger" style={styles.centerText}>
-          {errorMessage(feed.error)}
+          {errorMessage(order.error)}
         </ThemedText>
-        <Button title={t('common.retry')} variant="secondary" onPress={() => feed.refetch()} />
+        <Button title={t('common.retry')} variant="secondary" onPress={() => order.refetch()} />
       </View>
     );
   }
 
-  if (!ride) {
-    // Taken by another driver, cancelled, expired, out of the radius, or the driver went offline.
+  if (!order.data) {
+    // RLS hides it: no longer open, and this driver never offered.
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
         <EmptyState
@@ -62,28 +61,70 @@ export default function OrderScreen() {
     );
   }
 
-  return <OrderDetails ride={ride} driver={feed.data?.position ?? null} refreshing={feed.isRefetching} onRefresh={() => void feed.refetch()} />;
+  return (
+    <OrderDetails order={order.data} refreshing={order.isRefetching} onRefresh={() => void order.refetch()} />
+  );
 }
 
 type OrderDetailsProps = {
-  ride: OpenRideNearby;
-  driver: { lat: number; lng: number } | null;
+  order: Order;
   refreshing: boolean;
   onRefresh: () => void;
 };
 
-function OrderDetails({ ride, driver, refreshing, onRefresh }: OrderDetailsProps) {
+function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const { t } = useTranslation();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const language = useLanguage();
-  const trip = tripLabel(t, ride, language);
-  const offer = myOfferLabel(t, ride, language);
+  const { session } = useAuth();
+  // The driver's last shared position: the same one the list is searched from.
+  const position = useOpenRides().data?.position ?? null;
+  const counter = useCounterOffer(order.id);
+  const withdraw = useWithdrawOffer(order.id);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const phase = orderPhase(order, session?.user.id);
+  const offer = order.offers[0] as MyOffer | undefined;
+  const live = typeof phase === 'string' && phase !== 'rejected';
+  const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
+  const trip = tripLabel(t, order, language);
+  const busy = counter.isPending || withdraw.isPending;
 
   const luggage =
-    ride.luggage_small + ride.luggage_large > 0
-      ? t('order.luggageValue', { small: ride.luggage_small, large: ride.luggage_large })
+    order.luggage_small + order.luggage_large > 0
+      ? t('order.luggageValue', { small: order.luggage_small, large: order.luggage_large })
       : t('order.none');
+
+  const openOfferSheet = (mode: 'offer' | 'counter') =>
+    router.push({ pathname: '/order/[id]/offer', params: { id: order.id, mode } });
+
+  function confirmAgree(price: number) {
+    if (!offer) return;
+    setActionError(null);
+    const formatted = formatPrice(price, language);
+    Alert.alert(t('offer.agreeTitle', { price: formatted }), t('offer.agreeMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('offer.agree', { price: formatted }),
+        onPress: () =>
+          counter.mutate({ offerId: offer.id, priceEur: price }, { onError: (e) => setActionError(errorMessage(e)) }),
+      },
+    ]);
+  }
+
+  function confirmWithdraw() {
+    if (!offer) return;
+    setActionError(null);
+    Alert.alert(t('offer.withdrawTitle'), t('offer.withdrawMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('offer.withdraw'),
+        style: 'destructive',
+        onPress: () => withdraw.mutate(offer.id, { onError: (e) => setActionError(errorMessage(e)) }),
+      },
+    ]);
+  }
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
@@ -92,31 +133,28 @@ function OrderDetails({ ride, driver, refreshing, onRefresh }: OrderDetailsProps
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textSecondary} />}>
         <View style={styles.header}>
           <ThemedText type="title" style={styles.price}>
-            {formatPrice(Number(ride.price_eur), language)}
+            {formatPrice(Number(order.price_eur), language)}
           </ThemedText>
           <ThemedText themeColor="textSecondary">{t('order.passengerPrice')}</ThemedText>
         </View>
 
-        {offer ? (
-          <ThemedView type="backgroundElement" style={[styles.notice, { borderColor: theme.tint }]}>
-            <ThemedText type="smallBold">{offer}</ThemedText>
-          </ThemedView>
-        ) : null}
+        <PhaseCard phase={phase} offer={offer} />
+        {offer ? <PriceHistory offerId={offer.id} /> : null}
 
-        <RouteMap
-          pickup={{ lat: ride.pickup_lat, lng: ride.pickup_lng }}
-          dropoff={{ lat: ride.dropoff_lat, lng: ride.dropoff_lng }}
-          driver={driver}
-        />
+        {live ? (
+          <RouteMap pickup={pickup} dropoff={{ lat: order.dropoff_lat, lng: order.dropoff_lng }} driver={position} />
+        ) : null}
 
         <Section title={t('order.route')}>
           <View style={styles.route}>
-            <ThemedText>{ride.pickup_address}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {t('order.toPickupFull', { km: formatKm(ride.pickup_distance_m, language) })}
-            </ThemedText>
+            <ThemedText>{order.pickup_address}</ThemedText>
+            {position && live ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {t('order.toPickupFull', { km: formatKm(straightDistanceM(position, pickup), language) })}
+              </ThemedText>
+            ) : null}
             <ThemedText themeColor="textSecondary">↓</ThemedText>
-            <ThemedText>{ride.dropoff_address}</ThemedText>
+            <ThemedText>{order.dropoff_address}</ThemedText>
             {trip ? (
               <ThemedText type="small" themeColor="textSecondary">
                 {trip}
@@ -125,41 +163,170 @@ function OrderDetails({ ride, driver, refreshing, onRefresh }: OrderDetailsProps
           </View>
         </Section>
 
-        <Section title={t('order.passenger')}>
-          <View style={styles.passenger}>
-            <ThemedText type="smallBold" style={styles.name}>
-              {personName(t, ride.passenger_name)}
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {passengerRatingLabel(t, ride)}
-            </ThemedText>
-          </View>
-        </Section>
+        {order.passenger ? (
+          <Section title={t('order.passenger')}>
+            <View style={styles.passenger}>
+              <ThemedText type="smallBold" style={styles.name}>
+                {personName(t, order.passenger.full_name)}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {passengerRatingLabel(t, order.passenger)}
+              </ThemedText>
+            </View>
+            <Button
+              title={t('order.passengerProfile')}
+              variant="outline"
+              size="compact"
+              style={styles.profileLink}
+              onPress={() => router.push({ pathname: '/user/[id]', params: { id: order.passenger!.id } })}
+            />
+          </Section>
+        ) : null}
 
         <Section title={t('order.details')}>
-          <Row label={t('order.when')} value={whenLabel(t, ride, language)} />
-          <Row label={t('order.passengers')} value={String(ride.passengers_count)} />
-          {ride.children_count > 0 ? (
+          <Row label={t('order.when')} value={whenLabel(t, order, language)} />
+          <Row label={t('order.passengers')} value={String(order.passengers_count)} />
+          {order.children_count > 0 ? (
             <Row
               label={t('order.children')}
-              value={ride.child_seat_needed ? `${ride.children_count}, ${t('order.childSeatNeeded')}` : String(ride.children_count)}
+              value={
+                order.child_seat_needed
+                  ? `${order.children_count}, ${t('order.childSeatNeeded')}`
+                  : String(order.children_count)
+              }
             />
           ) : null}
           <Row label={t('order.luggage')} value={luggage} />
-          {ride.has_pets ? <Row label={t('order.pets')} value={ride.pets_note ?? t('order.petsYes')} /> : null}
-          <Row label={t('order.payment')} value={t(`order.payment_${ride.payment_method}`)} />
-          {ride.comment ? <Row label={t('order.comment')} value={ride.comment} /> : null}
+          {order.has_pets ? <Row label={t('order.pets')} value={order.pets_note ?? t('order.petsYes')} /> : null}
+          <Row label={t('order.payment')} value={t(`order.payment_${order.payment_method}`)} />
+          {order.comment ? <Row label={t('order.comment')} value={order.comment} /> : null}
         </Section>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-        {/* Stage 5: the offer sheet (price, arrival time, message → make_offer). */}
-        <Button title={t('order.makeOffer')} disabled />
-        <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
-          {t('common.comingSoon')}
-        </ThemedText>
-      </View>
+      {phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || actionError ? (
+        <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+          {actionError ? (
+            <ThemedText type="small" themeColor="danger">
+              {actionError}
+            </ThemedText>
+          ) : null}
+          {phase === 'open' ? (
+            <Button
+              title={offer ? t('offer.offerAgain') : t('order.makeOffer')}
+              onPress={() => openOfferSheet('offer')}
+            />
+          ) : null}
+          {phase === 'passengerCountered' && offer ? (
+            <>
+              <Button
+                title={t('offer.agree', { price: formatPrice(Number(offer.price_eur), language) })}
+                loading={counter.isPending}
+                disabled={busy}
+                onPress={() => confirmAgree(Number(offer.price_eur))}
+              />
+              <Button
+                title={t('offer.otherPrice')}
+                variant="outline"
+                disabled={busy}
+                onPress={() => openOfferSheet('counter')}
+              />
+            </>
+          ) : null}
+          {phase === 'waitingForPassenger' ? (
+            <Button
+              title={t('offer.change')}
+              variant="secondary"
+              disabled={busy}
+              onPress={() => openOfferSheet('offer')}
+            />
+          ) : null}
+          {phase === 'waitingForPassenger' || phase === 'passengerCountered' ? (
+            <Button
+              title={t('offer.withdraw')}
+              variant="danger"
+              loading={withdraw.isPending}
+              disabled={busy}
+              onPress={confirmWithdraw}
+            />
+          ) : null}
+        </View>
+      ) : null}
     </View>
+  );
+}
+
+/** Where the negotiation stands, in one card. Nothing before the first offer. */
+function PhaseCard({ phase, offer }: { phase: OrderPhase; offer: MyOffer | undefined }) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const language = useLanguage();
+  const price = offer ? formatPrice(Number(offer.price_eur), language) : '';
+
+  let title: string | null = null;
+  let hint: string | null = null;
+  let highlight = false;
+
+  if (phase === 'open') {
+    if (offer?.status === 'withdrawn') title = t('offer.withdrawn');
+    else if (offer?.status === 'expired') title = t('offer.expired');
+  } else if (phase === 'waitingForPassenger') {
+    title = t('offer.yourOffer', { price });
+    hint = [offer?.eta_min != null ? t('offer.eta', { min: offer.eta_min }) : null, t('offer.waitingForPassenger')]
+      .filter(Boolean)
+      .join(' · ');
+  } else if (phase === 'passengerCountered') {
+    title = t('offer.passengerOffers', { price });
+    hint = t('offer.passengerOffersHint');
+    highlight = true;
+  } else if (phase === 'rejected') {
+    title = t('offer.rejected');
+  } else if (phase === 'accepted') {
+    title = t('offer.accepted', { price });
+    hint = t('offer.acceptedHint');
+    highlight = true;
+  } else {
+    title = t(`offer.closed_${phase.closed}`);
+  }
+
+  if (!title) return null;
+
+  return (
+    <ThemedView
+      type="backgroundElement"
+      style={[styles.phase, { borderColor: highlight ? theme.tint : 'transparent' }]}
+      accessibilityLiveRegion="polite">
+      <ThemedText type="subtitle">{title}</ThemedText>
+      {offer?.message && (phase === 'waitingForPassenger' || phase === 'passengerCountered') ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('offer.yourMessage', { message: offer.message })}
+        </ThemedText>
+      ) : null}
+      {hint ? <ThemedText themeColor="textSecondary">{hint}</ThemedText> : null}
+    </ThemedView>
+  );
+}
+
+/** Every price either side proposed, once there was more than one. */
+function PriceHistory({ offerId }: { offerId: string }) {
+  const { t } = useTranslation();
+  const language = useLanguage();
+  const events = useOfferEvents(offerId);
+
+  if (!events.data || events.data.length < 2) return null;
+
+  return (
+    <Section title={t('offer.history')}>
+      {events.data.map((event) => (
+        <View key={event.id} style={styles.row}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {`${formatTime(new Date(event.created_at), language)} · ${
+              event.proposed_by === 'driver' ? t('offer.historyYou') : t('offer.historyPassenger')
+            }`}
+          </ThemedText>
+          <ThemedText type="smallBold">{formatPrice(Number(event.price_eur), language)}</ThemedText>
+        </View>
+      ))}
+    </Section>
   );
 }
 
@@ -204,10 +371,11 @@ const styles = StyleSheet.create({
     fontSize: 40,
     lineHeight: 48,
   },
-  notice: {
-    borderRadius: Radius.medium,
+  phase: {
+    borderRadius: Radius.large,
     borderWidth: 2,
     padding: Spacing.three,
+    gap: Spacing.one,
   },
   route: {
     gap: Spacing.half,
@@ -219,6 +387,10 @@ const styles = StyleSheet.create({
   },
   name: {
     fontSize: 17,
+  },
+  profileLink: {
+    alignSelf: 'flex-start',
+    marginBottom: Spacing.three,
   },
   row: {
     flexDirection: 'row',

@@ -1,3 +1,4 @@
+import type { QueryData } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/features/auth/auth-provider';
@@ -75,20 +76,97 @@ export function useOpenRides() {
   });
 }
 
-/**
- * One request from the list. Undefined once it is no longer open to this
- * driver (taken, cancelled, expired, out of the radius).
- */
-export function useOpenRide(id: string) {
-  const feed = useOpenRides();
-  return {
-    feed,
-    ride: feed.data?.rides.find((ride) => ride.id === id),
-  };
-}
-
 /** What the card says about the driver's own offer, if one is still in play. */
-export function myOfferState(ride: OpenRideNearby): 'mine' | 'passengerCountered' | null {
+export function myOfferState(ride: Pick<OpenRideNearby, 'my_offer_status' | 'my_offer_last_proposed_by'>) {
   if (ride.my_offer_status !== 'pending') return null;
   return ride.my_offer_last_proposed_by === 'passenger' ? 'passengerCountered' : 'mine';
+}
+
+// ---------------------------------------------------------------------------
+// One request, with the driver's own offer
+// ---------------------------------------------------------------------------
+
+export const orderKey = (rideId: string) => ['order', rideId] as const;
+export const offerEventsKey = (offerId?: string) =>
+  offerId ? (['offer-events', offerId] as const) : (['offer-events'] as const);
+
+// RLS returns only the driver's own offer (one per ride and driver), and the
+// ride itself while it is open or while the driver has an offer on it.
+const ORDER_SELECT = `id, status, driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
+  distance_m, duration_s, scheduled_at, passengers_count, children_count, child_seat_needed, luggage_small, luggage_large,
+  has_pets, pets_note, payment_method, comment, price_eur, expires_at,
+  passenger:profiles!rides_passenger_id_fkey(id, full_name, passenger_rating_avg, passenger_rating_count, passenger_rides_completed),
+  offers:ride_offers!ride_offers_ride_id_fkey(id, price_eur, last_proposed_by, eta_min, message, status, updated_at)`;
+
+function orderQuery(rideId: string) {
+  return supabase.from('rides').select(ORDER_SELECT).eq('id', rideId).maybeSingle();
+}
+
+export type Order = NonNullable<QueryData<ReturnType<typeof orderQuery>>>;
+export type MyOffer = Order['offers'][number];
+
+/**
+ * Where the request stands for this driver:
+ * - `open`: the driver can offer (no offer yet, or it was withdrawn / expired);
+ * - `waitingForPassenger`: the driver's price is the last word;
+ * - `passengerCountered`: the passenger proposed another price, the driver answers;
+ * - `rejected`: the passenger turned the driver down;
+ * - `accepted`: the passenger chose this driver;
+ * - `closed`: cancelled, expired or given to another driver.
+ */
+export type OrderPhase =
+  | 'open'
+  | 'waitingForPassenger'
+  | 'passengerCountered'
+  | 'rejected'
+  | 'accepted'
+  | { closed: 'cancelled' | 'expired' | 'taken' };
+
+export function orderPhase(order: Order, userId: string | undefined, now = Date.now()): OrderPhase {
+  const offer = order.offers[0];
+  if (offer?.status === 'accepted' || (!!userId && order.driver_id === userId)) return 'accepted';
+  if (offer?.status === 'rejected') return 'rejected';
+  if (order.status === 'cancelled') return { closed: 'cancelled' };
+  if (order.status === 'expired' || (order.status === 'open' && new Date(order.expires_at).getTime() <= now)) {
+    return { closed: 'expired' };
+  }
+  if (order.status !== 'open') return { closed: 'taken' };
+  if (offer?.status === 'pending') {
+    return offer.last_proposed_by === 'passenger' ? 'passengerCountered' : 'waitingForPassenger';
+  }
+  return 'open';
+}
+
+/**
+ * One request and the driver's offer on it, live. Null when RLS hides it:
+ * no longer open and the driver never offered.
+ */
+export function useOrder(rideId: string) {
+  const queryClient = useQueryClient();
+  const { session } = useAuth();
+  const userId = session?.user.id;
+
+  useRealtimeRefresh(
+    [
+      { table: 'rides', filter: `id=eq.${rideId}` },
+      { table: 'ride_offers', filter: `ride_id=eq.${rideId}` },
+    ],
+    () => {
+      void queryClient.invalidateQueries({ queryKey: orderKey(rideId) });
+      // Every price change also updates the offer row, so this covers the history.
+      void queryClient.invalidateQueries({ queryKey: offerEventsKey() });
+      void queryClient.invalidateQueries({ queryKey: openRidesKey(userId) });
+    },
+    !!userId,
+  );
+
+  return useQuery({
+    queryKey: orderKey(rideId),
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await orderQuery(rideId);
+      if (error) throw error;
+      return data;
+    },
+  });
 }

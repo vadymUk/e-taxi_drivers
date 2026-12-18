@@ -12,20 +12,35 @@ import { personName } from '@/lib/names';
 
 import { myOfferState, type OpenRideNearby } from './api';
 
+type RideNeeds = Pick<
+  OpenRideNearby,
+  | 'passengers_count'
+  | 'children_count'
+  | 'child_seat_needed'
+  | 'luggage_small'
+  | 'luggage_large'
+  | 'has_pets'
+  | 'payment_method'
+>;
+type PassengerRating = Pick<
+  OpenRideNearby,
+  'passenger_rating_avg' | 'passenger_rating_count' | 'passenger_rides_completed'
+>;
+
 /** "Now" or the scheduled time. */
-export function whenLabel(t: TFunction, ride: OpenRideNearby, language: Language) {
+export function whenLabel(t: TFunction, ride: Pick<OpenRideNearby, 'scheduled_at'>, language: Language) {
   return ride.scheduled_at ? formatDateTime(new Date(ride.scheduled_at), language) : t('order.now');
 }
 
 /** "12 km · ≈ 18 min", or null when the passenger app did not know the route. */
-export function tripLabel(t: TFunction, ride: OpenRideNearby, language: Language) {
+export function tripLabel(t: TFunction, ride: Pick<OpenRideNearby, 'distance_m' | 'duration_s'>, language: Language) {
   if (ride.distance_m == null) return null;
   const km = t('order.tripKm', { km: formatKm(ride.distance_m, language) });
   return ride.duration_s ? `${km} · ${t('order.tripMin', { count: Math.max(1, Math.round(ride.duration_s / 60)) })}` : km;
 }
 
 /** Passengers, children, luggage, pets: what decides whether the car fits. */
-export function needsLabels(t: TFunction, ride: OpenRideNearby) {
+export function needsLabels(t: TFunction, ride: RideNeeds) {
   return [
     t('order.passengersCount', { count: ride.passengers_count }),
     ride.children_count > 0
@@ -42,10 +57,10 @@ export function needsLabels(t: TFunction, ride: OpenRideNearby) {
 }
 
 /** "★ 4.8 (12) · 5 rides" or "New passenger". */
-export function passengerRatingLabel(t: TFunction, ride: OpenRideNearby) {
-  const rides = t('order.ridesCount', { count: ride.passenger_rides_completed });
-  return ride.passenger_rating_count > 0
-    ? `★ ${Number(ride.passenger_rating_avg).toFixed(1)} (${ride.passenger_rating_count}) · ${rides}`
+export function passengerRatingLabel(t: TFunction, passenger: PassengerRating) {
+  const rides = t('order.ridesCount', { count: passenger.passenger_rides_completed });
+  return passenger.passenger_rating_count > 0
+    ? `★ ${Number(passenger.passenger_rating_avg).toFixed(1)} (${passenger.passenger_rating_count}) · ${rides}`
     : `${t('order.newPassenger')} · ${rides}`;
 }
 
