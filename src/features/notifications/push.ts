@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
+import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
@@ -37,7 +38,7 @@ function projectId(): string | undefined {
 export function pushSupport(): PushSupport {
   if (Platform.OS === 'web') return 'web';
   // Remote push is not part of Expo Go: it needs a development or store build.
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return 'expo_go';
+  if (isRunningInExpoGo()) return 'expo_go';
   if (!Device.isDevice) return 'simulator';
   if (!projectId()) return 'no_project';
   return 'ok';
