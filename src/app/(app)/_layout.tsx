@@ -4,6 +4,7 @@ import { Platform, Pressable } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useDriverTrackingSync } from '@/features/driver/api';
+import { usePushNotifications } from '@/features/notifications/use-push';
 
 // The tabs are always the base of this stack, so screens opened directly
 // (deep link, reload) still have a screen to go back to.
@@ -29,6 +30,7 @@ const modalOptions = {
 export default function AppLayout() {
   const { t } = useTranslation();
   useDriverTrackingSync();
+  usePushNotifications();
 
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>

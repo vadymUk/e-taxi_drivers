@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 
 import { goOfflineBeforeSignOut } from '@/features/driver/location-task';
+import { unregisterPushToken } from '@/features/notifications/push';
 import { supabase } from '@/lib/supabase';
 import type { Profile, ProfilePrivate } from '@/types/database';
 
@@ -70,9 +71,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profileError: profileQuery.error,
     refreshProfile: () => profileQuery.refetch(),
     signOut: async () => {
-      // While still signed in: stop sharing the position and go offline. Stage 9
-      // also removes this phone's push token here.
+      // While still signed in: stop sharing the position, go offline, and stop
+      // this phone getting the driver's notifications.
       await goOfflineBeforeSignOut().catch((error: unknown) => console.warn('Going offline failed', error));
+      await unregisterPushToken().catch((error: unknown) => console.warn('Push token removal failed', error));
       await supabase.auth.signOut();
       queryClient.clear();
     },

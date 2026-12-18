@@ -22,6 +22,7 @@ import {
   useTrackedRide,
   useTrackingState,
 } from '@/features/driver/api';
+import { PushPromptCard } from '@/features/notifications/push-prompt-card';
 import { openRidesKey, useOpenRides } from '@/features/orders/api';
 import { OrderCard } from '@/features/orders/order-card';
 import { useTheme } from '@/hooks/use-theme';
@@ -62,6 +63,7 @@ export default function OrdersScreen() {
       ) : (
         <>
           <OnlineCard />
+          {settings.data?.is_online ? <PushPromptCard /> : null}
           <OrdersList />
         </>
       )}

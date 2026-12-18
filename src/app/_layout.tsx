@@ -14,6 +14,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Spacing } from '@/constants/theme';
 import { AuthProvider, isProfileComplete, useAuth } from '@/features/auth/auth-provider';
+import { useTrackCurrentPath } from '@/features/notifications/use-push';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { queryClient } from '@/lib/query-client';
@@ -39,6 +40,7 @@ export default function RootLayout() {
 // in the passenger app goes straight to the tabs, without onboarding.
 function RootNavigator() {
   const { session, profile, isLoading, profileError } = useAuth();
+  useTrackCurrentPath();
 
   useEffect(() => {
     if (!isLoading) SplashScreen.hideAsync();

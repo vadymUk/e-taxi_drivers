@@ -12,6 +12,7 @@ import { PRIVACY_POLICY_URL } from '@/constants/links';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useMyVehicle } from '@/features/driver/api';
+import { PushSettings } from '@/features/notifications/push-settings';
 import { useMyDriverRating } from '@/features/ratings/api';
 import { useTheme } from '@/hooks/use-theme';
 import { setLanguage, SUPPORTED_LANGUAGES, useLanguage, type Language } from '@/i18n';
@@ -19,8 +20,7 @@ import { supabase } from '@/lib/supabase';
 
 const LANGUAGE_NAMES: Record<Language, string> = { uk: 'Українська', en: 'English' };
 
-// Later stages add notifications (9), blocked passengers and account
-// deletion (11) to this screen.
+// Stage 11 adds blocked passengers and account deletion to this screen.
 export default function ProfileScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -102,6 +102,8 @@ export default function ProfileScreen() {
       </View>
 
       <VehicleSection />
+
+      <PushSettings />
 
       <View style={styles.section}>
         <ThemedText type="smallBold" themeColor="textSecondary">
