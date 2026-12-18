@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 
 import { useAuth } from '@/features/auth/auth-provider';
 import { offerEventsKey, openRidesKey, orderKey } from '@/features/orders/api';
@@ -9,7 +10,10 @@ export const MAX_PRICE_EUR = 10000;
 /** The longest arrival time the server takes, minutes. */
 export const MAX_ETA_MIN = 600;
 export const MESSAGE_MAX_LENGTH = 300;
-export const ETA_OPTIONS = [5, 10, 15] as const;
+export const ETA_OPTIONS = [30, 60, 120] as const;
+export const DEFAULT_ETA_MIN = 30;
+/** Quick price buttons: the passenger's price plus this much, €. */
+export const PRICE_STEPS = [1, 5, 10] as const;
 
 /** Parses "12", "12.5" or "12,50"; returns null for anything the server would reject. */
 export function parsePrice(text: string): number | null {
@@ -19,11 +23,26 @@ export function parsePrice(text: string): number | null {
   return value > 0 && value <= MAX_PRICE_EUR ? value : null;
 }
 
-/** Whole minutes, 1…600; null for anything else. */
-export function parseEta(text: string): number | null {
-  if (!/^\d{1,3}$/.test(text.trim())) return null;
-  const value = Number(text.trim());
+/**
+ * Arrival time from the "hours" and "minutes" fields, either may be empty.
+ * Whole minutes, 1…600 in total; null for anything else.
+ */
+export function parseEta(hoursText: string, minutesText: string): number | null {
+  const hours = hoursText.trim();
+  const minutes = minutesText.trim();
+  if (!hours && !minutes) return null;
+  if ((hours && !/^\d{1,2}$/.test(hours)) || (minutes && !/^\d{1,3}$/.test(minutes))) return null;
+  const value = Number(hours || 0) * 60 + Number(minutes || 0);
   return value >= 1 && value <= MAX_ETA_MIN ? value : null;
+}
+
+/** "45 хв", "2 год", "1 год 30 хв". */
+export function formatEta(min: number, t: TFunction): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h === 0) return t('offer.etaMin', { min: m });
+  if (m === 0) return t('offer.etaHours', { h });
+  return t('offer.etaHoursMin', { h, min: m });
 }
 
 /** Refreshes the request screen, the list and the price history after the driver acted. */

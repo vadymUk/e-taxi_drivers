@@ -11,9 +11,12 @@ import { TextField } from '@/components/ui/text-field';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import {
+  DEFAULT_ETA_MIN,
   ETA_OPTIONS,
+  formatEta,
   MESSAGE_MAX_LENGTH,
   parseEta,
+  PRICE_STEPS,
   parsePrice,
   useCounterOffer,
   useMakeOffer,
@@ -86,20 +89,31 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
   const [priceText, setPriceText] = useState(() =>
     mode === 'offer' && offer && offer.last_proposed_by === 'driver' ? priceInput(Number(offer.price_eur)) : priceInput(basePrice),
   );
-  const [eta, setEta] = useState<string>(() => (ownEta === null ? '10' : ownEtaIsOption ? String(ownEta) : 'other'));
-  const [etaText, setEtaText] = useState(() => (ownEta !== null && !ownEtaIsOption ? String(ownEta) : ''));
+  const [eta, setEta] = useState<string>(() =>
+    ownEta === null ? String(DEFAULT_ETA_MIN) : ownEtaIsOption ? String(ownEta) : 'other',
+  );
+  // "Other": hours and minutes, either may stay empty.
+  const [etaHours, setEtaHours] = useState(() =>
+    ownEta !== null && !ownEtaIsOption && ownEta >= 60 ? String(Math.floor(ownEta / 60)) : '',
+  );
+  const [etaMinutes, setEtaMinutes] = useState(() =>
+    ownEta !== null && !ownEtaIsOption && ownEta % 60 !== 0 ? String(ownEta % 60) : '',
+  );
   const [message, setMessage] = useState(() => (mode === 'offer' ? (offer?.message ?? '') : ''));
   const [priceError, setPriceError] = useState<string | null>(null);
   const [etaError, setEtaError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const price = parsePrice(priceText);
+  const customEta = parseEta(etaHours, etaMinutes);
   const pending = makeOffer.isPending || counter.isPending;
 
   const quick = [
     { label: t('offer.passengerPriceChip', { price: formatPrice(basePrice, language) }), value: basePrice },
-    { label: t('offer.plus', { amount: formatPrice(1, language) }), value: basePrice + 1 },
-    { label: t('offer.plus', { amount: formatPrice(2, language) }), value: basePrice + 2 },
+    ...PRICE_STEPS.map((step) => ({
+      label: t('offer.plus', { amount: formatPrice(step, language) }),
+      value: basePrice + step,
+    })),
   ];
 
   function submit() {
@@ -120,7 +134,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
 
     let etaMin: number | null = null;
     if (!scheduled) {
-      etaMin = eta === 'other' ? parseEta(etaText) : Number(eta);
+      etaMin = eta === 'other' ? customEta : Number(eta);
       if (etaMin === null) {
         setEtaError(t('offer.etaInvalid'));
         return;
@@ -186,7 +200,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
             </ThemedText>
             <Segmented
               options={[
-                ...ETA_OPTIONS.map((min) => ({ value: String(min), label: t('offer.etaMin', { min }) })),
+                ...ETA_OPTIONS.map((min) => ({ value: String(min), label: formatEta(min, t) })),
                 { value: 'other', label: t('offer.etaOther') },
               ]}
               value={eta}
@@ -197,17 +211,42 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
               accessibilityLabel={t('offer.etaLabel')}
             />
             {eta === 'other' ? (
-              <TextField
-                label={t('offer.etaCustom')}
-                value={etaText}
-                onChangeText={setEtaText}
-                keyboardType="number-pad"
-                maxLength={3}
-                error={etaError}
-              />
-            ) : etaError ? (
+              <View style={styles.etaFields}>
+                <View style={styles.flex}>
+                  <TextField
+                    label={t('offer.etaHoursField')}
+                    value={etaHours}
+                    onChangeText={(text) => {
+                      setEtaHours(text);
+                      setEtaError(null);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={2}
+                    placeholder="0"
+                  />
+                </View>
+                <View style={styles.flex}>
+                  <TextField
+                    label={t('offer.etaMinutesField')}
+                    value={etaMinutes}
+                    onChangeText={(text) => {
+                      setEtaMinutes(text);
+                      setEtaError(null);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={3}
+                    placeholder="0"
+                  />
+                </View>
+              </View>
+            ) : null}
+            {etaError ? (
               <ThemedText type="small" themeColor="danger">
                 {etaError}
+              </ThemedText>
+            ) : eta === 'other' && customEta !== null ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {t('offer.etaTotal', { time: formatEta(customEta, t) })}
               </ThemedText>
             ) : null}
           </View>
@@ -291,6 +330,10 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  etaFields: {
+    flexDirection: 'row',
+    gap: Spacing.two,
   },
   message: {
     minHeight: 88,

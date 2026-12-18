@@ -12,7 +12,7 @@ import { Section } from '@/components/ui/section';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import { RouteMap } from '@/features/map/route-map';
-import { useCounterOffer, useOfferEvents, useWithdrawOffer } from '@/features/offers/api';
+import { formatEta, useCounterOffer, useOfferEvents, useWithdrawOffer } from '@/features/offers/api';
 import { orderPhase, useOpenRides, useOrder, type MyOffer, type Order, type OrderPhase } from '@/features/orders/api';
 import { passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
 import { useTheme } from '@/hooks/use-theme';
@@ -271,7 +271,7 @@ function PhaseCard({ phase, offer }: { phase: OrderPhase; offer: MyOffer | undef
     else if (offer?.status === 'expired') title = t('offer.expired');
   } else if (phase === 'waitingForPassenger') {
     title = t('offer.yourOffer', { price });
-    hint = [offer?.eta_min != null ? t('offer.eta', { min: offer.eta_min }) : null, t('offer.waitingForPassenger')]
+    hint = [offer?.eta_min != null ? t('offer.eta', { time: formatEta(offer.eta_min, t) }) : null, t('offer.waitingForPassenger')]
       .filter(Boolean)
       .join(' · ');
   } else if (phase === 'passengerCountered') {
