@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -29,6 +29,7 @@ import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
 import { formatKm, formatPrice, formatTime } from '@/lib/format';
 import { straightDistanceM } from '@/lib/geo';
+import { openRouteInGoogleMaps } from '@/lib/maps';
 import { personName } from '@/lib/names';
 
 export default function OrderScreen() {
@@ -104,6 +105,9 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const chatOfferId = offer?.status === 'accepted' ? offer.id : null;
   const unreadMessages = chatOfferId ? (unread[chatOfferId] ?? 0) : 0;
   const pickup = { lat: order.pickup_lat, lng: order.pickup_lng };
+  const dropoff = { lat: order.dropoff_lat, lng: order.dropoff_lng };
+  const openRoute = () =>
+    void openRouteInGoogleMaps(pickup, dropoff).catch((e: unknown) => Alert.alert(errorMessage(e)));
   const trip = tripLabel(t, order, language);
   const busy = counter.isPending || withdraw.isPending;
 
@@ -158,25 +162,47 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
         {offer ? <PriceHistory offerId={offer.id} /> : null}
 
         {live ? (
-          <RouteMap pickup={pickup} dropoff={{ lat: order.dropoff_lat, lng: order.dropoff_lng }} driver={position} />
+          // The map itself takes no touches; a tap opens the route in Google Maps.
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('order.openRoute')}
+            onPress={openRoute}
+            style={({ pressed }) => pressed && styles.pressed}>
+            <RouteMap pickup={pickup} dropoff={dropoff} driver={position} />
+          </Pressable>
         ) : null}
 
         <Section title={t('order.route')}>
           <View style={styles.route}>
-            <ThemedText>{order.pickup_address}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {t('order.from')}
+            </ThemedText>
+            <ThemedText selectable>{order.pickup_address}</ThemedText>
             {position && live ? (
               <ThemedText type="small" themeColor="textSecondary">
                 {t('order.toPickupFull', { km: formatKm(straightDistanceM(position, pickup), language) })}
               </ThemedText>
             ) : null}
-            <ThemedText themeColor="textSecondary">↓</ThemedText>
-            <ThemedText>{order.dropoff_address}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.toLabel}>
+              {t('order.to')}
+            </ThemedText>
+            <ThemedText selectable>{order.dropoff_address}</ThemedText>
             {trip ? (
               <ThemedText type="small" themeColor="textSecondary">
                 {trip}
               </ThemedText>
             ) : null}
+            <ThemedText type="small" themeColor="textSecondary" style={styles.toLabel}>
+              {t('order.copyHint')}
+            </ThemedText>
           </View>
+          <Button
+            title={t('order.openRoute')}
+            variant="outline"
+            size="compact"
+            style={styles.profileLink}
+            onPress={openRoute}
+          />
         </Section>
 
         {order.passenger ? (
@@ -419,6 +445,12 @@ const styles = StyleSheet.create({
   route: {
     gap: Spacing.half,
     paddingVertical: Spacing.two,
+  },
+  toLabel: {
+    marginTop: Spacing.two,
+  },
+  pressed: {
+    opacity: 0.8,
   },
   passenger: {
     gap: Spacing.half,

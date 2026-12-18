@@ -114,10 +114,8 @@ function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: numb
         </ThemedText>
         <ThemedText type="smallBold">{formatPrice(price, language)}</ThemedText>
       </View>
-      <ThemedText numberOfLines={1}>{ride.pickup_address}</ThemedText>
-      <ThemedText numberOfLines={1} themeColor="textSecondary">
-        → {ride.dropoff_address}
-      </ThemedText>
+      <ThemedText>{ride.pickup_address}</ThemedText>
+      <ThemedText themeColor="textSecondary">→ {ride.dropoff_address}</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
         {[
           ride.scheduled_at ? formatDateTime(new Date(ride.scheduled_at), language) : t('rides.asap'),

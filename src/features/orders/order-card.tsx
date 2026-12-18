@@ -97,10 +97,9 @@ export function OrderCard({ ride }: { ride: OpenRideNearby }) {
         </ThemedText>
       </View>
 
-      <ThemedText numberOfLines={1}>{ride.pickup_address}</ThemedText>
-      <ThemedText numberOfLines={1} themeColor="textSecondary">
-        → {ride.dropoff_address}
-      </ThemedText>
+      {/* Whole addresses: the driver decides from them whether the trip suits. */}
+      <ThemedText>{ride.pickup_address}</ThemedText>
+      <ThemedText themeColor="textSecondary">→ {ride.dropoff_address}</ThemedText>
 
       <ThemedText type="small">
         {[whenLabel(t, ride, language), trip].filter(Boolean).join(' · ')}

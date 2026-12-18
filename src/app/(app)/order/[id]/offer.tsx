@@ -14,6 +14,7 @@ import {
   DEFAULT_ETA_MIN,
   ETA_OPTIONS,
   formatEta,
+  MAX_PRICE_EUR,
   MESSAGE_MAX_LENGTH,
   parseEta,
   PRICE_STEPS,
@@ -108,13 +109,13 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
   const customEta = parseEta(etaHours, etaMinutes);
   const pending = makeOffer.isPending || counter.isPending;
 
-  const quick = [
-    { label: t('offer.passengerPriceChip', { price: formatPrice(basePrice, language) }), value: basePrice },
-    ...PRICE_STEPS.map((step) => ({
-      label: t('offer.plus', { amount: formatPrice(step, language) }),
-      value: basePrice + step,
-    })),
-  ];
+  const setPrice = (value: number) => {
+    setPriceText(priceInput(value));
+    setPriceError(null);
+  };
+  // Each tap adds the step to the price in the field: +5 twice = +10.
+  const addStep = (step: number) => setPrice(Math.min((price ?? basePrice) + step, MAX_PRICE_EUR));
+  const atPassengerPrice = price !== null && Math.abs(price - basePrice) < 0.005;
 
   function submit() {
     setError(null);
@@ -168,28 +169,19 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
             error={priceError}
           />
           <View style={styles.chips}>
-            {quick.map((chip) => {
-              const selected = price !== null && Math.abs(price - chip.value) < 0.005;
-              return (
-                <Pressable
-                  key={chip.label}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    setPriceText(priceInput(chip.value));
-                    setPriceError(null);
-                  }}
-                  style={({ pressed }) => [
-                    styles.chip,
-                    { backgroundColor: selected ? theme.tint : theme.backgroundElement },
-                    pressed && styles.pressed,
-                  ]}>
-                  <ThemedText type="smallBold" style={selected ? { color: theme.onTint } : undefined}>
-                    {chip.label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
+            <Chip
+              label={t('offer.passengerPriceChip', { price: formatPrice(basePrice, language) })}
+              selected={atPassengerPrice}
+              onPress={() => setPrice(basePrice)}
+            />
+            {PRICE_STEPS.map((step) => (
+              <Chip
+                key={step}
+                label={t('offer.plus', { amount: formatPrice(step, language) })}
+                accessibilityHint={t('offer.plusHint')}
+                onPress={() => addStep(step)}
+              />
+            ))}
           </View>
         </View>
 
@@ -284,6 +276,33 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
         />
       </View>
     </View>
+  );
+}
+
+type ChipProps = {
+  label: string;
+  selected?: boolean;
+  accessibilityHint?: string;
+  onPress: () => void;
+};
+
+function Chip({ label, selected = false, accessibilityHint, onPress }: ChipProps) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityHint={accessibilityHint}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.chip,
+        { backgroundColor: selected ? theme.tint : theme.backgroundElement },
+        pressed && styles.pressed,
+      ]}>
+      <ThemedText type="smallBold" style={selected ? { color: theme.onTint } : undefined}>
+        {label}
+      </ThemedText>
+    </Pressable>
   );
 }
 
