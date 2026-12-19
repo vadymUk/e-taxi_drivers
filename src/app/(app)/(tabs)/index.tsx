@@ -25,10 +25,18 @@ import {
 import { PushPromptCard } from '@/features/notifications/push-prompt-card';
 import { openRidesKey, useOpenRides } from '@/features/orders/api';
 import { OrderCard } from '@/features/orders/order-card';
+import { OrdersMap } from '@/features/orders/orders-map';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
 import { formatKm } from '@/lib/format';
+
+type ViewMode = 'list' | 'map';
+const VIEW_MODE_KEY = 'orders.viewMode';
+
+function savedViewMode(): ViewMode {
+  return globalThis.localStorage?.getItem(VIEW_MODE_KEY) === 'map' ? 'map' : 'list';
+}
 
 export default function OrdersScreen() {
   const { t } = useTranslation();
@@ -38,6 +46,14 @@ export default function OrdersScreen() {
   const status = profile?.driver_status;
   const feed = useOpenRides();
   const settings = useDriverSettings();
+  const [viewMode, setViewMode] = useState<ViewMode>(savedViewMode);
+  // A finger on the map: the page holds still so that the map gets the drag.
+  const [mapTouched, setMapTouched] = useState(false);
+
+  const changeViewMode = (mode: ViewMode) => {
+    setViewMode(mode);
+    globalThis.localStorage?.setItem(VIEW_MODE_KEY, mode);
+  };
 
   const onRefresh = () => {
     void settings.refetch();
@@ -47,9 +63,15 @@ export default function OrdersScreen() {
   return (
     <TabScreen
       title={t('orders.title')}
+      scrollEnabled={!mapTouched}
       refreshControl={
         status === 'approved' ? (
-          <RefreshControl refreshing={feed.isRefetching} onRefresh={onRefresh} tintColor={theme.textSecondary} />
+          <RefreshControl
+            refreshing={feed.isRefetching}
+            onRefresh={onRefresh}
+            enabled={!mapTouched}
+            tintColor={theme.textSecondary}
+          />
         ) : undefined
       }>
       {status === 'suspended' ? (
@@ -64,15 +86,23 @@ export default function OrdersScreen() {
         <>
           <OnlineCard />
           {settings.data?.is_online ? <PushPromptCard /> : null}
-          <OrdersList />
+          <OrdersList viewMode={viewMode} onViewModeChange={changeViewMode} onMapTouching={setMapTouched} />
         </>
       )}
     </TabScreen>
   );
 }
 
-/** The open requests nearby, or why there are none. */
-function OrdersList() {
+/** The open requests nearby, as a list or on a map, or why there are none. */
+function OrdersList({
+  viewMode,
+  onViewModeChange,
+  onMapTouching,
+}: {
+  viewMode: ViewMode;
+  onViewModeChange: (mode: ViewMode) => void;
+  onMapTouching: (touching: boolean) => void;
+}) {
   const { t } = useTranslation();
   const theme = useTheme();
   const language = useLanguage();
@@ -110,24 +140,57 @@ function OrdersList() {
       />
     );
   }
-  if (feed.data.rides.length === 0) {
-    return (
+  const { position, radiusKm, rides } = feed.data;
+  const km = formatKm(radiusKm * 1000, language);
+  // The map needs a native view; on the web only the list is there.
+  const canMap = Platform.OS === 'android' || Platform.OS === 'ios';
+  const mode = canMap ? viewMode : 'list';
+
+  let content: React.ReactNode;
+  if (mode === 'map') {
+    content = (
+      <>
+        <ThemedText type="small" themeColor="textSecondary">
+          {rides.length > 0 ? t('orders.foundMap', { count: rides.length, km }) : t('orders.mapEmpty', { km })}
+        </ThemedText>
+        <OrdersMap position={position} radiusKm={radiusKm} rides={rides} onTouching={onMapTouching} />
+      </>
+    );
+  } else if (rides.length === 0) {
+    content = (
       <EmptyState
         icon={{ ios: 'car', android: 'local_taxi', web: 'local_taxi' }}
         title={t('orders.emptyTitle')}
-        hint={t('orders.emptyHint', { km: formatKm(feed.data.radiusKm * 1000, language) })}
+        hint={t('orders.emptyHint', { km })}
       />
+    );
+  } else {
+    content = (
+      <>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('orders.found', { count: rides.length, km })}
+        </ThemedText>
+        {rides.map((ride) => (
+          <OrderCard key={ride.id} ride={ride} />
+        ))}
+      </>
     );
   }
 
   return (
     <View style={styles.list}>
-      <ThemedText type="small" themeColor="textSecondary">
-        {t('orders.found', { count: feed.data.rides.length, km: formatKm(feed.data.radiusKm * 1000, language) })}
-      </ThemedText>
-      {feed.data.rides.map((ride) => (
-        <OrderCard key={ride.id} ride={ride} />
-      ))}
+      {canMap ? (
+        <Segmented
+          options={[
+            { value: 'list', label: t('orders.viewList') },
+            { value: 'map', label: t('orders.viewMap') },
+          ]}
+          value={mode}
+          onChange={onViewModeChange}
+          accessibilityLabel={t('orders.view')}
+        />
+      ) : null}
+      {content}
     </View>
   );
 }

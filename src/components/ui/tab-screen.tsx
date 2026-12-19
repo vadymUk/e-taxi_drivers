@@ -11,15 +11,18 @@ type TabScreenProps = {
   title: string;
   children: ReactNode;
   refreshControl?: ReactElement<RefreshControlProps>;
+  /** False while a child takes the drags itself (a map under the finger). */
+  scrollEnabled?: boolean;
 };
 
-export function TabScreen({ title, children, refreshControl }: TabScreenProps) {
+export function TabScreen({ title, children, refreshControl, scrollEnabled = true }: TabScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
     <ScrollView
       refreshControl={refreshControl}
+      scrollEnabled={scrollEnabled}
       style={{ backgroundColor: theme.background }}
       contentContainerStyle={[
         styles.content,
