@@ -8,7 +8,6 @@
     "scheme": "etaxidrivers",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.etaxi.drivers",
       "supportsTablet": false,
       "infoPlist": {
@@ -18,7 +17,7 @@
     "android": {
       "package": "com.etaxi.drivers",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1C1C1E",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -38,9 +37,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#1C1C1E",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 110
         }
       ],
       "expo-sqlite",
@@ -57,7 +56,8 @@
       [
         "expo-notifications",
         {
-          "color": "#208AEF",
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#F5B000",
           "defaultChannel": "rides"
         }
       ],
