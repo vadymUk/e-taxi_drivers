@@ -14,13 +14,13 @@ import { useAuth } from '@/features/auth/auth-provider';
 import { useMyVehicle } from '@/features/driver/api';
 import { PushSettings } from '@/features/notifications/push-settings';
 import { useMyDriverRating } from '@/features/ratings/api';
+import { useBlockedUsers } from '@/features/safety/api';
 import { useTheme } from '@/hooks/use-theme';
 import { setLanguage, SUPPORTED_LANGUAGES, useLanguage, type Language } from '@/i18n';
 import { supabase } from '@/lib/supabase';
 
 const LANGUAGE_NAMES: Record<Language, string> = { uk: 'Українська', en: 'English' };
 
-// Stage 11 adds blocked passengers and account deletion to this screen.
 export default function ProfileScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -46,7 +46,7 @@ export default function ProfileScreen() {
   function confirmSignOut() {
     Alert.alert(t('profile.signOutConfirm'), undefined, [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('profile.signOut'), style: 'destructive', onPress: signOut },
+      { text: t('profile.signOut'), style: 'destructive', onPress: () => void signOut() },
     ]);
   }
 
@@ -128,14 +128,7 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <View style={styles.section}>
-        <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">
-          {t('profile.account')}
-        </ThemedText>
-        <ThemedView type="backgroundElement" style={styles.linkCard}>
-          <LinkRow label={t('profile.privacy')} onPress={() => void openBrowserAsync(PRIVACY_POLICY_URL)} />
-        </ThemedView>
-      </View>
+      <AccountSection />
 
       <Button title={t('profile.signOut')} variant="danger" onPress={confirmSignOut} />
     </TabScreen>
@@ -188,14 +181,48 @@ function VehicleSection() {
   );
 }
 
-function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+/** Blocked passengers, the privacy policy and account deletion. */
+function AccountSection() {
+  const { t } = useTranslation();
+  const blockedCount = useBlockedUsers().data?.length ?? 0;
+
+  return (
+    <View style={styles.section}>
+      <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">
+        {t('profile.account')}
+      </ThemedText>
+      <ThemedView type="backgroundElement" style={styles.linkCard}>
+        <LinkRow
+          label={t('profile.blockedPassengers')}
+          value={blockedCount > 0 ? String(blockedCount) : undefined}
+          onPress={() => router.push('/blocked')}
+        />
+        <LinkRow label={t('profile.privacy')} onPress={() => void openBrowserAsync(PRIVACY_POLICY_URL)} />
+        <LinkRow label={t('profile.deleteAccount')} danger onPress={() => router.push('/delete-account')} />
+      </ThemedView>
+    </View>
+  );
+}
+
+function LinkRow({
+  label,
+  value,
+  danger,
+  onPress,
+}: {
+  label: string;
+  value?: string;
+  danger?: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.linkRow, pressed && styles.pressed]}>
-      <ThemedText style={styles.linkLabel}>{label}</ThemedText>
+      <ThemedText style={[styles.linkLabel, danger && { color: theme.danger }]}>{label}</ThemedText>
+      {value ? <ThemedText themeColor="textSecondary">{value}</ThemedText> : null}
       <SymbolView
         name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
         tintColor={theme.textSecondary}

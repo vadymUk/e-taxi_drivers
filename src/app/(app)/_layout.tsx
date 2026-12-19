@@ -45,6 +45,10 @@ export default function AppLayout() {
       <Stack.Screen name="ride/[id]/cancel" options={{ ...modalOptions, title: t('stepBack.title') }} />
       <Stack.Screen name="ride/[id]/rate" options={{ ...modalOptions, title: t('rate.title') }} />
       <Stack.Screen name="my-rating" options={{ title: t('myRating.title') }} />
+      {/* A modal too, so it opens on top of the passenger's profile. */}
+      <Stack.Screen name="report" options={{ ...modalOptions, title: t('report.title') }} />
+      <Stack.Screen name="blocked" options={{ title: t('block.listTitle') }} />
+      <Stack.Screen name="delete-account" options={{ ...modalOptions, title: t('deleteAccount.title') }} />
     </Stack>
   );
 }

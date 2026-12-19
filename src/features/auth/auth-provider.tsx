@@ -18,7 +18,12 @@ type AuthContextValue = {
   isLoading: boolean;
   profileError: Error | null;
   refreshProfile: () => Promise<unknown>;
-  signOut: () => Promise<void>;
+  /**
+   * `accountDeleted`: the server already removed everything, so skip going
+   * offline and removing the push token (going offline would write the
+   * driver settings back).
+   */
+  signOut: (options?: { accountDeleted?: boolean }) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -70,11 +75,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoading: !sessionLoaded || (!!session && profileQuery.isPending),
     profileError: profileQuery.error,
     refreshProfile: () => profileQuery.refetch(),
-    signOut: async () => {
-      // While still signed in: stop sharing the position, go offline, and stop
-      // this phone getting the driver's notifications.
-      await goOfflineBeforeSignOut().catch((error: unknown) => console.warn('Going offline failed', error));
-      await unregisterPushToken().catch((error: unknown) => console.warn('Push token removal failed', error));
+    signOut: async (options) => {
+      if (!options?.accountDeleted) {
+        // While still signed in: stop sharing the position, go offline, and stop
+        // this phone getting the driver's notifications.
+        await goOfflineBeforeSignOut().catch((error: unknown) => console.warn('Going offline failed', error));
+        await unregisterPushToken().catch((error: unknown) => console.warn('Push token removal failed', error));
+      }
       await supabase.auth.signOut();
       queryClient.clear();
     },

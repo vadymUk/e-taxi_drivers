@@ -77,7 +77,7 @@ function ProfileLoadError({ error }: { error: Error }) {
       <ThemedText type="subtitle">{t('common.error')}</ThemedText>
       <ThemedText themeColor="textSecondary">{errorMessage(error)}</ThemedText>
       <Button title={t('common.retry')} onPress={() => refreshProfile()} />
-      <Button title={t('profile.signOut')} variant="plain" onPress={signOut} />
+      <Button title={t('profile.signOut')} variant="plain" onPress={() => void signOut()} />
     </View>
   );
 }

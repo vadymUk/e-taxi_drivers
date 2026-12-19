@@ -112,6 +112,8 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
   const payment = t(`order.payment_${order.payment_method}`);
   const trip = tripLabel(t, order, language);
   const canStepBack = mine && (DRIVER_CANCELLABLE_STATUSES as readonly RideStatus[]).includes(status);
+  // A deleted account has no name left and can't be reported any more.
+  const reportable = !!offer && !!order.passenger?.full_name;
 
   const navigate = () =>
     Alert.alert(toDestination ? t('ride.navToDropoff') : t('ride.navToPickup'), t('ride.navChoose'), [
@@ -196,9 +198,20 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
               title={t('order.passengerProfile')}
               variant="outline"
               size="compact"
-              style={[styles.link, styles.linkLast]}
+              style={[styles.link, !reportable && styles.linkLast]}
               onPress={() => router.push({ pathname: '/user/[id]', params: { id: order.passenger!.id } })}
             />
+            {reportable ? (
+              <Button
+                title={t('report.actionPassenger')}
+                variant="outline"
+                size="compact"
+                style={[styles.link, styles.linkLast]}
+                onPress={() =>
+                  router.push({ pathname: '/report', params: { userId: order.passenger!.id, rideId: order.id } })
+                }
+              />
+            ) : null}
           </Section>
         ) : null}
 
