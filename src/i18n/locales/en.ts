@@ -203,6 +203,7 @@ const en: typeof uk = {
     agree: 'Agree to {{price}}',
     agreeTitle: 'Agree to {{price}}?',
     agreeMessage: 'The passenger will see that you agree and can choose you.',
+    agreeEtaMessage: 'The passenger will see that you agree and can choose you. Arrival time: {{time}}. To set another time or price, use “Make an offer”.',
     withdraw: 'Withdraw offer',
     withdrawTitle: 'Withdraw your offer?',
     withdrawMessage: 'The passenger will no longer see your offer. You can offer again while the request is open.',

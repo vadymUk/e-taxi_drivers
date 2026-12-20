@@ -13,7 +13,14 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useUnreadCounts } from '@/features/chat/api';
 import { RouteMap } from '@/features/map/route-map';
-import { formatEta, useCounterOffer, useOfferEvents, useWithdrawOffer } from '@/features/offers/api';
+import {
+  DEFAULT_ETA_MIN,
+  formatEta,
+  useCounterOffer,
+  useMakeOffer,
+  useOfferEvents,
+  useWithdrawOffer,
+} from '@/features/offers/api';
 import {
   orderPhase,
   useOpenRides,
@@ -93,6 +100,7 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const position = useOpenRides().data?.position ?? null;
   const counter = useCounterOffer(order.id);
   const withdraw = useWithdrawOffer(order.id);
+  const makeOffer = useMakeOffer(order.id);
   const unread = useUnreadCounts().data ?? {};
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -109,7 +117,8 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const openRoute = () =>
     void openRouteInGoogleMaps(pickup, dropoff).catch((e: unknown) => Alert.alert(errorMessage(e)));
   const trip = tripLabel(t, order, language);
-  const busy = counter.isPending || withdraw.isPending;
+  const busy = counter.isPending || withdraw.isPending || makeOffer.isPending;
+  const passengerPrice = Number(order.price_eur);
 
   const openOfferSheet = (mode: 'offer' | 'counter') =>
     router.push({ pathname: '/order/[id]/offer', params: { id: order.id, mode } });
@@ -126,6 +135,31 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
           counter.mutate({ offerId: offer.id, priceEur: price }, { onError: (e) => setActionError(errorMessage(e)) }),
       },
     ]);
+  }
+
+  /**
+   * An offer at the passenger's own price in one tap, without the offer sheet.
+   * A ride for now gets the sheet's default arrival time; a scheduled one none.
+   */
+  function confirmAgreeToRequest() {
+    setActionError(null);
+    const formatted = formatPrice(passengerPrice, language);
+    const scheduled = order.scheduled_at !== null;
+    Alert.alert(
+      t('offer.agreeTitle', { price: formatted }),
+      scheduled ? t('offer.agreeMessage') : t('offer.agreeEtaMessage', { time: formatEta(DEFAULT_ETA_MIN, t) }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('offer.agree', { price: formatted }),
+          onPress: () =>
+            makeOffer.mutate(
+              { priceEur: passengerPrice, etaMin: scheduled ? null : DEFAULT_ETA_MIN, message: '' },
+              { onError: (e) => setActionError(errorMessage(e)) },
+            ),
+        },
+      ],
+    );
   }
 
   function confirmWithdraw() {
@@ -237,10 +271,20 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
             />
           ) : null}
           {phase === 'open' ? (
-            <Button
-              title={offer ? t('offer.offerAgain') : t('order.makeOffer')}
-              onPress={() => openOfferSheet('offer')}
-            />
+            <>
+              <Button
+                title={t('offer.agree', { price: formatPrice(passengerPrice, language) })}
+                loading={makeOffer.isPending}
+                disabled={busy}
+                onPress={confirmAgreeToRequest}
+              />
+              <Button
+                title={offer ? t('offer.offerAgain') : t('order.makeOffer')}
+                variant="outline"
+                disabled={busy}
+                onPress={() => openOfferSheet('offer')}
+              />
+            </>
           ) : null}
           {phase === 'passengerCountered' && offer ? (
             <>
