@@ -16,7 +16,8 @@ if (!supabaseUrl || !supabasePublishableKey) {
 
 export const supabase = createClient<Database>(supabaseUrl, supabasePublishableKey, {
   auth: {
-    storage: localStorage,
+    // globalThis: EAS loads the routes once in Node (web server export), where localStorage does not exist.
+    storage: globalThis.localStorage,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
