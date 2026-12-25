@@ -13,7 +13,7 @@ import { supabase } from '@/lib/supabase';
 /**
  * Push notifications, client side (copied from the passenger app). The server
  * (the push_notifications and driver_push migrations and the send-push Edge
- * Function, all in ../MyFirstApp/supabase) decides who gets what; the app only
+ * Function, all in ../e-taxi_persons/supabase) decides who gets what; the app only
  * registers the device's Expo push token under app = 'drivers' and opens the
  * right screen when a notification is tapped.
  */
