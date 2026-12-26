@@ -21,6 +21,9 @@ export type Database = {
           passenger_rating_avg: number;
           passenger_rating_count: number;
           driver_rides_completed: number;
+          /** Parcels are counted apart from rides. */
+          driver_parcels_completed: number;
+          passenger_parcels_completed: number;
           passenger_rides_completed: number;
           /** @deprecated Both roles together; kept for old app builds. Use driver_* / passenger_*. */
           rating_avg: number;
@@ -93,6 +96,8 @@ export type Database = {
       rides: {
         Row: {
           id: string;
+          /** A parcel has a parcel_details row; its passenger is the sender. */
+          kind: Database['public']['Enums']['order_kind'];
           passenger_id: string;
           status: Database['public']['Enums']['ride_status'];
           pickup_address: string;
@@ -135,6 +140,61 @@ export type Database = {
           { foreignKeyName: 'rides_passenger_id_fkey'; columns: ['passenger_id']; isOneToOne: false; referencedRelation: 'profiles'; referencedColumns: ['id'] },
           { foreignKeyName: 'rides_driver_id_fkey'; columns: ['driver_id']; isOneToOne: false; referencedRelation: 'profiles'; referencedColumns: ['id'] },
           { foreignKeyName: 'rides_vehicle_id_fkey'; columns: ['vehicle_id']; isOneToOne: false; referencedRelation: 'vehicles'; referencedColumns: ['id'] },
+        ];
+      };
+      /** Visible whenever the order is. The three sizes are all set or all null. */
+      parcel_details: {
+        Row: {
+          ride_id: string;
+          description: string;
+          weight_kg: number;
+          length_cm: number | null;
+          width_cm: number | null;
+          height_cm: number | null;
+          is_fragile: boolean;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: 'parcel_details_ride_id_fkey'; columns: ['ride_id']; isOneToOne: true; referencedRelation: 'rides'; referencedColumns: ['id'] },
+        ];
+      };
+      /** Sender only. The assigned driver uses get_parcel_recipient(). */
+      parcel_private: {
+        Row: {
+          ride_id: string;
+          recipient_name: string;
+          recipient_phone: string;
+          delivery_code: string;
+          code_attempts: number;
+          code_locked_until: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: 'parcel_private_ride_id_fkey'; columns: ['ride_id']; isOneToOne: true; referencedRelation: 'rides'; referencedColumns: ['id'] },
+        ];
+      };
+      /** How the driver handed the parcel over. Sender and driver only. */
+      parcel_deliveries: {
+        Row: {
+          ride_id: string;
+          method: Database['public']['Enums']['parcel_handover'];
+          reason: string | null;
+          receiver_name: string | null;
+          receiver_phone: string | null;
+          receiver_relation: string | null;
+          /** 'nova_poshta', 'ukrposhta' or a name typed by the driver. */
+          carrier: string | null;
+          tracking_number: string | null;
+          /** Post office or address (post), or where it was left. */
+          place: string | null;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [
+          { foreignKeyName: 'parcel_deliveries_ride_id_fkey'; columns: ['ride_id']; isOneToOne: true; referencedRelation: 'rides'; referencedColumns: ['id'] },
         ];
       };
       ride_offers: {
@@ -235,8 +295,16 @@ export type Database = {
         Relationships: [];
       };
       driver_settings: {
-        Row: { driver_id: string; is_online: boolean; radius_km: number; updated_at: string };
-        /** Only through set_driver_online(). */
+        Row: {
+          driver_id: string;
+          is_online: boolean;
+          radius_km: number;
+          updated_at: string;
+          accepts_rides: boolean;
+          /** null: never chosen, no parcel notifications. */
+          accepts_parcels: boolean | null;
+        };
+        /** Only through set_driver_online() and set_driver_services(). */
         Insert: never;
         Update: never;
         Relationships: [];
@@ -295,6 +363,98 @@ export type Database = {
           p_duration_s?: number | null;
         };
         Returns: string;
+      };
+      /** Raises too_many_active_parcels (3, apart from rides), invalid_phone, profile_incomplete, invalid_scheduled_at. */
+      create_parcel: {
+        Args: {
+          p_pickup_address: string;
+          p_pickup_lat: number;
+          p_pickup_lng: number;
+          p_dropoff_address: string;
+          p_dropoff_lat: number;
+          p_dropoff_lng: number;
+          p_price_eur: number;
+          p_description: string;
+          p_weight_kg: number;
+          p_recipient_name: string;
+          p_recipient_phone: string;
+          p_length_cm?: number | null;
+          p_width_cm?: number | null;
+          p_height_cm?: number | null;
+          p_is_fragile?: boolean;
+          p_payment_method?: Database['public']['Enums']['payment_method'];
+          p_comment?: string | null;
+          p_scheduled_at?: string | null;
+          p_distance_m?: number | null;
+          p_duration_s?: number | null;
+        };
+        Returns: string;
+      };
+      /** For the assigned driver while the delivery is active; otherwise no rows. */
+      get_parcel_recipient: {
+        Args: { p_ride_id: string };
+        Returns: { recipient_name: string; recipient_phone: string }[];
+      };
+      /**
+       * Finishes a delivery (from in_progress). After 5 wrong codes: code_locked for 15 minutes.
+       * Raises reason_required, receiver_required, invalid_phone, post_details_required, place_required.
+       */
+      complete_parcel: {
+        Args: {
+          p_ride_id: string;
+          p_method: Database['public']['Enums']['parcel_handover'];
+          p_code?: string | null;
+          p_reason?: string | null;
+          p_receiver_name?: string | null;
+          p_receiver_phone?: string | null;
+          p_receiver_relation?: string | null;
+          p_carrier?: string | null;
+          p_tracking_number?: string | null;
+          p_place?: string | null;
+        };
+        Returns: 'completed' | 'wrong_code' | 'code_locked';
+      };
+      /** What the driver takes; omitted = keep. Raises no_services when both are off. */
+      set_driver_services: {
+        Args: { p_rides?: boolean | null; p_parcels?: boolean | null };
+        Returns: Database['public']['Tables']['driver_settings']['Row'];
+      };
+      /** Open parcels with the pickup within the radius (max 300 km), nearest first. */
+      get_open_parcels_nearby: {
+        Args: { p_lat: number; p_lng: number; p_radius_km?: number };
+        Returns: {
+          id: string;
+          pickup_address: string;
+          pickup_lat: number;
+          pickup_lng: number;
+          dropoff_address: string;
+          dropoff_lat: number;
+          dropoff_lng: number;
+          distance_m: number | null;
+          duration_s: number | null;
+          scheduled_at: string | null;
+          description: string;
+          weight_kg: number;
+          length_cm: number | null;
+          width_cm: number | null;
+          height_cm: number | null;
+          is_fragile: boolean;
+          payment_method: Database['public']['Enums']['payment_method'];
+          comment: string | null;
+          price_eur: number;
+          expires_at: string;
+          created_at: string;
+          pickup_distance_m: number;
+          passenger_id: string;
+          passenger_name: string;
+          passenger_rating_avg: number;
+          passenger_rating_count: number;
+          passenger_parcels_completed: number;
+          my_offer_id: string | null;
+          my_offer_status: Database['public']['Enums']['offer_status'] | null;
+          my_offer_price_eur: number | null;
+          my_offer_last_proposed_by: Database['public']['Enums']['party'] | null;
+        }[];
       };
       /** Raises not_approved_driver, invalid_price, ride_not_open, own_ride, blocked, no_vehicle, offer_rejected. */
       make_offer: {
@@ -411,6 +571,8 @@ export type Database = {
       delete_my_account: { Args: Record<string, never>; Returns: undefined };
     };
     Enums: {
+      order_kind: 'ride' | 'parcel';
+      parcel_handover: 'recipient' | 'other_person' | 'post' | 'left_at_place' | 'returned';
       ride_status:
         | 'open'
         | 'assigned'
@@ -445,6 +607,11 @@ export type Enums<T extends keyof PublicSchema['Enums']> = PublicSchema['Enums']
 export type Profile = Tables<'profiles'>;
 export type ProfilePrivate = Tables<'profile_private'>;
 export type Ride = Tables<'rides'>;
+export type OrderKind = Enums<'order_kind'>;
+export type ParcelDetails = Tables<'parcel_details'>;
+export type ParcelPrivate = Tables<'parcel_private'>;
+export type ParcelDelivery = Tables<'parcel_deliveries'>;
+export type ParcelHandover = Enums<'parcel_handover'>;
 export type RideStatus = Enums<'ride_status'>;
 export type RideOffer = Tables<'ride_offers'>;
 export type OfferStatus = Enums<'offer_status'>;
