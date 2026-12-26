@@ -5,12 +5,14 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
+import { parcelLabels } from '@/features/parcels/parcel-info';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage, type Language } from '@/i18n';
 import { formatDateTime, formatKm, formatPrice } from '@/lib/format';
 import { personName } from '@/lib/names';
+import type { OpenRideNearby, OrderKind } from '@/types/database';
 
-import { myOfferState, type OpenRideNearby } from './api';
+import { myOfferState, type OpenOrder } from './api';
 
 type RideNeeds = Pick<
   OpenRideNearby,
@@ -22,10 +24,10 @@ type RideNeeds = Pick<
   | 'has_pets'
   | 'payment_method'
 >;
-type PassengerRating = Pick<
-  OpenRideNearby,
-  'passenger_rating_avg' | 'passenger_rating_count' | 'passenger_rides_completed'
->;
+type PassengerRating = Pick<OpenRideNearby, 'passenger_rating_avg' | 'passenger_rating_count'> & {
+  passenger_rides_completed?: number;
+  passenger_parcels_completed?: number;
+};
 
 /** "Now" or the scheduled time. */
 export function whenLabel(t: TFunction, ride: Pick<OpenRideNearby, 'scheduled_at'>, language: Language) {
@@ -33,9 +35,13 @@ export function whenLabel(t: TFunction, ride: Pick<OpenRideNearby, 'scheduled_at
 }
 
 /** "12 km · ≈ 18 min", or null when the passenger app did not know the route. */
-export function tripLabel(t: TFunction, ride: Pick<OpenRideNearby, 'distance_m' | 'duration_s'>, language: Language) {
+export function tripLabel(
+  t: TFunction,
+  ride: Pick<OpenRideNearby, 'distance_m' | 'duration_s'> & { kind: OrderKind },
+  language: Language,
+) {
   if (ride.distance_m == null) return null;
-  const km = t('order.tripKm', { km: formatKm(ride.distance_m, language) });
+  const km = t('order.tripKm', { context: ride.kind, km: formatKm(ride.distance_m, language) });
   return ride.duration_s ? `${km} · ${t('order.tripMin', { count: Math.max(1, Math.round(ride.duration_s / 60)) })}` : km;
 }
 
@@ -56,20 +62,23 @@ export function needsLabels(t: TFunction, ride: RideNeeds) {
   ].filter((label): label is string => !!label);
 }
 
-/** "★ 4.8 (12) · 5 rides" or "New passenger". */
-export function passengerRatingLabel(t: TFunction, passenger: PassengerRating) {
-  const rides = t('order.ridesCount', { count: passenger.passenger_rides_completed });
+/** "★ 4.8 (12) · 5 rides" or "New passenger"; for a sender, their parcels are counted. */
+export function passengerRatingLabel(t: TFunction, passenger: PassengerRating, kind: OrderKind) {
+  const orders =
+    kind === 'parcel'
+      ? t('order.parcelsCount', { count: passenger.passenger_parcels_completed ?? 0 })
+      : t('order.ridesCount', { count: passenger.passenger_rides_completed ?? 0 });
   return passenger.passenger_rating_count > 0
-    ? `★ ${Number(passenger.passenger_rating_avg).toFixed(1)} (${passenger.passenger_rating_count}) · ${rides}`
-    : `${t('order.newPassenger')} · ${rides}`;
+    ? `★ ${Number(passenger.passenger_rating_avg).toFixed(1)} (${passenger.passenger_rating_count}) · ${orders}`
+    : `${t('order.newPassenger', { context: kind })} · ${orders}`;
 }
 
 /** The driver's own offer on this request, if it is still waiting. */
-export function myOfferLabel(t: TFunction, ride: OpenRideNearby, language: Language) {
+export function myOfferLabel(t: TFunction, ride: OpenOrder, language: Language) {
   const state = myOfferState(ride);
   if (!state || ride.my_offer_price_eur == null) return null;
   const price = formatPrice(Number(ride.my_offer_price_eur), language);
-  return state === 'passengerCountered' ? t('order.passengerCountered', { price }) : t('order.myOffer', { price });
+  return state === 'passengerCountered' ? t('order.passengerCountered', { context: ride.kind, price }) : t('order.myOffer', { price });
 }
 
 /**
@@ -92,7 +101,7 @@ export function RouteLines({ from, to }: { from: string; to: string }) {
   );
 }
 
-export function OrderCard({ ride }: { ride: OpenRideNearby }) {
+export function OrderCard({ ride }: { ride: OpenOrder }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const language = useLanguage();
@@ -110,7 +119,7 @@ export function OrderCard({ ride }: { ride: OpenRideNearby }) {
       ]}>
       <View style={styles.header}>
         <ThemedText type="smallBold">
-          {t('order.toPickup', { km: formatKm(ride.pickup_distance_m, language) })}
+          {t('order.toPickup', { context: ride.kind, km: formatKm(ride.pickup_distance_m, language) })}
         </ThemedText>
         <ThemedText type="subtitle" style={styles.price}>
           {formatPrice(Number(ride.price_eur), language)}
@@ -122,11 +131,22 @@ export function OrderCard({ ride }: { ride: OpenRideNearby }) {
       <ThemedText type="small">
         {[whenLabel(t, ride, language), trip].filter(Boolean).join(' · ')}
       </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
-        {needsLabels(t, ride).join(' · ')}
-      </ThemedText>
+      {ride.kind === 'parcel' ? (
+        <>
+          <ThemedText type="smallBold" numberOfLines={2}>
+            {ride.description}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {[...parcelLabels(t, ride, language), t(`order.payment_${ride.payment_method}`)].join(' · ')}
+          </ThemedText>
+        </>
+      ) : (
+        <ThemedText type="small" themeColor="textSecondary">
+          {needsLabels(t, ride).join(' · ')}
+        </ThemedText>
+      )}
       <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-        {`${personName(t, ride.passenger_name)} · ${passengerRatingLabel(t, ride)}`}
+        {`${personName(t, ride.passenger_name)} · ${passengerRatingLabel(t, ride, ride.kind)}`}
       </ThemedText>
 
       {offer ? (

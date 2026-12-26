@@ -23,7 +23,7 @@ import {
 } from '@/features/offers/api';
 import {
   orderPhase,
-  useOpenRides,
+  useOpenOrders,
   useOrder,
   type ActiveRideStatus,
   type MyOffer,
@@ -39,6 +39,7 @@ import { formatKm, formatPrice, formatTime } from '@/lib/format';
 import { straightDistanceM } from '@/lib/geo';
 import { openRouteInGoogleMaps } from '@/lib/maps';
 import { personName } from '@/lib/names';
+import type { OrderKind } from '@/types/database';
 
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -97,13 +98,14 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const language = useLanguage();
   const { session } = useAuth();
   // The driver's last shared position: the same one the list is searched from.
-  const position = useOpenRides().data?.position ?? null;
+  const position = useOpenOrders(order.kind).data?.position ?? null;
   const counter = useCounterOffer(order.id);
   const withdraw = useWithdrawOffer(order.id);
   const makeOffer = useMakeOffer(order.id);
   const unread = useUnreadCounts().data ?? {};
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const context = order.kind;
   const phase = orderPhase(order, session?.user.id);
   const offer = order.offers[0] as MyOffer | undefined;
   const live =
@@ -127,7 +129,7 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
     if (!offer) return;
     setActionError(null);
     const formatted = formatPrice(price, language);
-    Alert.alert(t('offer.agreeTitle', { price: formatted }), t('offer.agreeMessage'), [
+    Alert.alert(t('offer.agreeTitle', { price: formatted }), t('offer.agreeMessage', { context }), [
       { text: t('common.cancel'), style: 'cancel' },
       {
         text: t('offer.agree', { price: formatted }),
@@ -147,7 +149,9 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
     const scheduled = order.scheduled_at !== null;
     Alert.alert(
       t('offer.agreeTitle', { price: formatted }),
-      scheduled ? t('offer.agreeMessage') : t('offer.agreeEtaMessage', { time: formatEta(DEFAULT_ETA_MIN, t) }),
+      scheduled
+        ? t('offer.agreeMessage', { context })
+        : t('offer.agreeEtaMessage', { context, time: formatEta(DEFAULT_ETA_MIN, t) }),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
@@ -165,7 +169,7 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   function confirmWithdraw() {
     if (!offer) return;
     setActionError(null);
-    Alert.alert(t('offer.withdrawTitle'), t('offer.withdrawMessage'), [
+    Alert.alert(t('offer.withdrawTitle'), t('offer.withdrawMessage', { context }), [
       { text: t('common.cancel'), style: 'cancel' },
       {
         text: t('offer.withdraw'),
@@ -184,11 +188,11 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
           <ThemedText type="title" style={styles.price}>
             {formatPrice(Number(agreed ? (order.final_price_eur ?? order.price_eur) : order.price_eur), language)}
           </ThemedText>
-          <ThemedText themeColor="textSecondary">{agreed ? t('order.agreedPrice') : t('order.passengerPrice')}</ThemedText>
+          <ThemedText themeColor="textSecondary">{agreed ? t('order.agreedPrice') : t('order.passengerPrice', { context })}</ThemedText>
         </View>
 
         <PhaseCard phase={phase} offer={offer} order={order} />
-        {offer ? <PriceHistory offerId={offer.id} /> : null}
+        {offer ? <PriceHistory offerId={offer.id} kind={order.kind} /> : null}
 
         {live ? (
           // The map itself takes no touches; a tap opens the route in Google Maps.
@@ -209,7 +213,7 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
             <ThemedText selectable>{order.pickup_address}</ThemedText>
             {position && live ? (
               <ThemedText type="small" themeColor="textSecondary">
-                {t('order.toPickupFull', { km: formatKm(straightDistanceM(position, pickup), language) })}
+                {t('order.toPickupFull', { context, km: formatKm(straightDistanceM(position, pickup), language) })}
               </ThemedText>
             ) : null}
             <ThemedText type="small" themeColor="textSecondary" style={styles.toLabel}>
@@ -235,17 +239,17 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
         </Section>
 
         {order.passenger ? (
-          <Section title={t('order.passenger')}>
+          <Section title={t('order.passenger', { context })}>
             <View style={styles.passenger}>
               <ThemedText type="smallBold" style={styles.name}>
                 {personName(t, order.passenger.full_name)}
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                {passengerRatingLabel(t, order.passenger)}
+                {passengerRatingLabel(t, order.passenger, order.kind)}
               </ThemedText>
             </View>
             <Button
-              title={t('order.passengerProfile')}
+              title={t('order.passengerProfile', { context })}
               variant="outline"
               size="compact"
               style={styles.profileLink}
@@ -266,7 +270,11 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
           ) : null}
           {chosen ? (
             <Button
-              title={unreadMessages > 0 ? t('order.openRideUnread', { count: unreadMessages }) : t('order.openRide')}
+              title={
+                unreadMessages > 0
+                  ? t('order.openRideUnread', { context, count: unreadMessages })
+                  : t('order.openRide', { context })
+              }
               onPress={() => router.replace({ pathname: '/ride/[id]', params: { id: order.id } })}
             />
           ) : null}
@@ -330,6 +338,7 @@ function PhaseCard({ phase, offer, order }: { phase: OrderPhase; offer: MyOffer 
   const { t } = useTranslation();
   const theme = useTheme();
   const language = useLanguage();
+  const context = order.kind;
   const price = offer ? formatPrice(Number(offer.price_eur), language) : '';
   const agreedPrice = formatPrice(Number(order.final_price_eur ?? offer?.price_eur ?? order.price_eur), language);
 
@@ -342,25 +351,25 @@ function PhaseCard({ phase, offer, order }: { phase: OrderPhase; offer: MyOffer 
     else if (offer?.status === 'expired') title = t('offer.expired');
   } else if (phase === 'waitingForPassenger') {
     title = t('offer.yourOffer', { price });
-    hint = [offer?.eta_min != null ? t('offer.eta', { time: formatEta(offer.eta_min, t) }) : null, t('offer.waitingForPassenger')]
+    hint = [offer?.eta_min != null ? t('offer.eta', { time: formatEta(offer.eta_min, t) }) : null, t('offer.waitingForPassenger', { context })]
       .filter(Boolean)
       .join(' · ');
   } else if (phase === 'passengerCountered') {
-    title = t('offer.passengerOffers', { price });
+    title = t('offer.passengerOffers', { context, price });
     hint = t('offer.passengerOffersHint');
     highlight = true;
   } else if (phase === 'rejected') {
-    title = t('offer.rejected');
+    title = t('offer.rejected', { context });
   } else if (phase === 'accepted') {
-    title = t('offer.accepted', { price: agreedPrice });
-    hint = [t(`rideStatus.${order.status as ActiveRideStatus}`), order.scheduled_at ? whenLabel(t, order, language) : null]
+    title = t('offer.accepted', { context, price: agreedPrice });
+    hint = [t(`rideStatus.${order.status as ActiveRideStatus}`, { context }), order.scheduled_at ? whenLabel(t, order, language) : null]
       .filter(Boolean)
       .join(' · ');
     highlight = true;
   } else if (phase === 'completed') {
-    title = t('offer.completed', { price: agreedPrice });
+    title = t('offer.completed', { context, price: agreedPrice });
   } else {
-    title = t(`offer.closed_${phase.closed}`);
+    title = t(`offer.closed_${phase.closed}`, { context });
   }
 
   if (!title) return null;
@@ -382,7 +391,7 @@ function PhaseCard({ phase, offer, order }: { phase: OrderPhase; offer: MyOffer 
 }
 
 /** Every price either side proposed, once there was more than one. */
-function PriceHistory({ offerId }: { offerId: string }) {
+function PriceHistory({ offerId, kind }: { offerId: string; kind: OrderKind }) {
   const { t } = useTranslation();
   const language = useLanguage();
   const events = useOfferEvents(offerId);
@@ -395,7 +404,7 @@ function PriceHistory({ offerId }: { offerId: string }) {
         <View key={event.id} style={styles.row}>
           <ThemedText type="small" themeColor="textSecondary">
             {`${formatTime(new Date(event.created_at), language)} · ${
-              event.proposed_by === 'driver' ? t('offer.historyYou') : t('offer.historyPassenger')
+              event.proposed_by === 'driver' ? t('offer.historyYou') : t('offer.historyPassenger', { context: kind })
             }`}
           </ThemedText>
           <ThemedText type="smallBold">{formatPrice(Number(event.price_eur), language)}</ThemedText>

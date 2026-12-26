@@ -17,6 +17,10 @@ export function formatKm(meters: number, language: Language): string {
   }).format(meters / 1000);
 }
 
+export function formatKg(kg: number, language: Language): string {
+  return new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits: 2 }).format(kg);
+}
+
 export function formatDate(date: Date, language: Language): string {
   return new Intl.DateTimeFormat(LOCALES[language], { weekday: 'short', day: 'numeric', month: 'short' }).format(date);
 }

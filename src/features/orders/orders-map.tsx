@@ -20,7 +20,7 @@ import { useLanguage } from '@/i18n';
 import { formatPrice } from '@/lib/format';
 import type { LatLng } from '@/lib/routing';
 
-import { myOfferState, type OpenRideNearby } from './api';
+import { myOfferState, type OpenOrder } from './api';
 import { OrderCard } from './order-card';
 
 const ICONS = {
@@ -45,7 +45,8 @@ type OrdersMapProps = {
   /** The driver's last shared position: the centre of the search. */
   position: LatLng;
   radiusKm: number;
-  rides: OpenRideNearby[];
+  /** Open rides or parcels. */
+  rides: OpenOrder[];
   /**
    * The map takes a finger: true while one is on it. The screen scrolls, so it
    * stops scrolling meanwhile, or a vertical drag would move the page instead.
@@ -66,7 +67,7 @@ function circleBounds(center: LatLng, radiusKm: number): LatLng[] {
 }
 
 /** The driver and every request; with no requests, the whole search circle. */
-function cameraFor(position: LatLng, radiusKm: number, rides: OpenRideNearby[], size: Size): MapCamera | undefined {
+function cameraFor(position: LatLng, radiusKm: number, rides: OpenOrder[], size: Size): MapCamera | undefined {
   const points =
     rides.length > 0
       ? [position, ...rides.map((ride) => ({ lat: ride.pickup_lat, lng: ride.pickup_lng }))]
@@ -224,7 +225,7 @@ export function OrdersMap({ position, radiusKm, rides, onTouching }: OrdersMapPr
         id: ride.id,
         coordinates: toCoordinates({ lat: ride.pickup_lat, lng: ride.pickup_lng }),
         title: formatPrice(Number(ride.price_eur), language),
-        systemImage: 'figure.wave',
+        systemImage: ride.kind === 'parcel' ? 'shippingbox.fill' : 'figure.wave',
         tintColor: ride.id === selected?.id ? SELECTED_TINT : mine ? theme.tint : theme.success,
       };
     });

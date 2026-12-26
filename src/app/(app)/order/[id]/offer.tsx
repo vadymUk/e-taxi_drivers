@@ -1,7 +1,8 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -23,6 +24,7 @@ import {
   useMakeOffer,
 } from '@/features/offers/api';
 import { orderPhase, useOrder, type Order } from '@/features/orders/api';
+import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
@@ -75,6 +77,8 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
+  const keyboardShown = useKeyboardShown();
   const language = useLanguage();
   const makeOffer = useMakeOffer(order.id);
   const counter = useCounterOffer(order.id);
@@ -83,6 +87,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
   // The quick buttons start from the passenger's latest word: their own
   // counter-offer when answering one, otherwise the price of the request.
   const basePrice = Number(mode === 'counter' && offer ? offer.price_eur : order.price_eur);
+  const context = order.kind;
   const scheduled = order.scheduled_at !== null;
   const ownEta = offer?.eta_min ?? null;
   const ownEtaIsOption = ownEta !== null && (ETA_OPTIONS as readonly number[]).includes(ownEta);
@@ -146,17 +151,20 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
   }
 
   return (
-    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      // Android is edge-to-edge: the window no longer resizes for the keyboard, so pad on both platforms.
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}>
       <Stack.Screen options={{ title: mode === 'counter' ? t('offer.otherPrice') : t('offer.title') }} />
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets>
+        keyboardDismissMode="interactive">
         <ThemedText themeColor="textSecondary">
           {mode === 'counter'
-            ? t('offer.counterIntro', { price: formatPrice(basePrice, language) })
-            : t('offer.intro', { price: formatPrice(Number(order.price_eur), language) })}
+            ? t('offer.counterIntro', { context, price: formatPrice(basePrice, language) })
+            : t('offer.intro', { context, price: formatPrice(Number(order.price_eur), language) })}
         </ThemedText>
 
         <View style={styles.group}>
@@ -170,7 +178,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
           />
           <View style={styles.chips}>
             <Chip
-              label={t('offer.passengerPriceChip', { price: formatPrice(basePrice, language) })}
+              label={t('offer.passengerPriceChip', { context, price: formatPrice(basePrice, language) })}
               selected={atPassengerPrice}
               onPress={() => setPrice(basePrice)}
             />
@@ -188,7 +196,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
         {mode === 'offer' && !scheduled ? (
           <View style={styles.group}>
             <ThemedText type="small" themeColor="textSecondary">
-              {t('offer.etaLabel')}
+              {t('offer.etaLabel', { context })}
             </ThemedText>
             <Segmented
               options={[
@@ -200,7 +208,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
                 setEta(value);
                 setEtaError(null);
               }}
-              accessibilityLabel={t('offer.etaLabel')}
+              accessibilityLabel={t('offer.etaLabel', { context })}
             />
             {eta === 'other' ? (
               <View style={styles.etaFields}>
@@ -246,10 +254,10 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
 
         {mode === 'offer' ? (
           <TextField
-              label={t('offer.messageLabel')}
+              label={t('offer.messageLabel', { context })}
               value={message}
               onChangeText={setMessage}
-              placeholder={t('offer.messagePlaceholder')}
+              placeholder={t('offer.messagePlaceholder', { context })}
               maxLength={MESSAGE_MAX_LENGTH}
               multiline
               style={styles.message}
@@ -258,7 +266,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
         ) : null}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+      <View style={[styles.footer, { paddingBottom: keyboardShown ? Spacing.two : insets.bottom + Spacing.three }]}>
         {error ? (
           <ThemedText type="small" themeColor="danger">
             {error}
@@ -275,7 +283,7 @@ function OfferForm({ order, mode }: { order: Order; mode: Mode }) {
           onPress={submit}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

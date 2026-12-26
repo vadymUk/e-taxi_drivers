@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   FlatList,
-  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -23,6 +22,7 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useChat, useMarkChatRead, useSendMessage, type ChatMessage } from '@/features/chat/api';
 import { isActiveRideStatus, useOrder } from '@/features/orders/api';
+import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
@@ -48,6 +48,7 @@ export default function ChatScreen() {
   const offer = ride.data?.offers[0];
   const offerId = offer?.status === 'accepted' ? offer.id : null;
   const passenger = ride.data?.passenger;
+  const context = ride.data?.kind;
   const canWrite =
     !!ride.data && isActiveRideStatus(ride.data.status) && !!offerId && ride.data.accepted_offer_id === offerId;
   const chat = useChat(offerId);
@@ -76,7 +77,7 @@ export default function ChatScreen() {
       <View style={[styles.center, { backgroundColor: theme.background }]}>
         {title}
         <ThemedText themeColor={error ? 'danger' : 'textSecondary'} style={styles.centerText}>
-          {error ? errorMessage(error) : t('chat.noChat')}
+          {error ? errorMessage(error) : t('chat.noChat', { context })}
         </ThemedText>
         {error ? (
           <Button
@@ -101,7 +102,7 @@ export default function ChatScreen() {
       {messages.length === 0 ? (
         <View style={styles.empty}>
           <ThemedText themeColor="textSecondary" style={styles.centerText}>
-            {canWrite ? t('chat.empty') : t('chat.emptyClosed')}
+            {canWrite ? t('chat.empty', { context }) : t('chat.emptyClosed', { context })}
           </ThemedText>
         </View>
       ) : (
@@ -122,7 +123,7 @@ export default function ChatScreen() {
       ) : (
         <ThemedView type="backgroundElement" style={[styles.closed, { paddingBottom: insets.bottom + Spacing.three }]}>
           <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
-            {t('chat.closed')}
+            {t('chat.closed', { context })}
           </ThemedText>
         </ThemedView>
       )}
@@ -235,19 +236,6 @@ function Composer({ offerId, bottomInset }: { offerId: string; bottomInset: numb
   );
 }
 
-/** The keyboard covers the home indicator, so the composer drops its safe-area padding while it is up. */
-function useKeyboardShown() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setShown(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setShown(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  return shown;
-}
 
 function isToday(date: Date) {
   return date.toDateString() === new Date().toDateString();

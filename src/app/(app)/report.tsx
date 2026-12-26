@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,17 +12,24 @@ import { TextField } from '@/components/ui/text-field';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useUserProfile } from '@/features/ratings/api';
 import { REPORT_REASONS, useBlockUser, useIsBlocked, useReportUser } from '@/features/safety/api';
+import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { personName } from '@/lib/names';
-import type { ReportReason } from '@/types/database';
+import type { OrderKind, ReportReason } from '@/types/database';
 
-/** Report a passenger to a moderator. `rideId` ties the report to a ride when it comes from one. */
+/**
+ * Report a passenger to a moderator. `rideId` ties the report to a ride when
+ * it comes from one; `kind` = parcel words it for a sender.
+ */
 export default function ReportScreen() {
-  const { userId, rideId } = useLocalSearchParams<{ userId: string; rideId?: string }>();
+  const { userId, rideId, kind } = useLocalSearchParams<{ userId: string; rideId?: string; kind?: string }>();
+  const context: OrderKind = kind === 'parcel' ? 'parcel' : 'ride';
   const { t } = useTranslation();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
+  const keyboardShown = useKeyboardShown();
   const profile = useUserProfile(userId);
   const blocked = useIsBlocked(userId).data;
   const report = useReportUser();
@@ -38,7 +46,7 @@ export default function ReportScreen() {
     const buttons: Parameters<typeof Alert.alert>[2] = [{ text: t('report.done'), onPress: () => router.back() }];
     if (!blocked) {
       buttons.unshift({
-        text: t('report.sentBlock'),
+        text: t('report.sentBlock', { context }),
         style: 'destructive',
         onPress: () =>
           block.mutate(userId, {
@@ -64,15 +72,18 @@ export default function ReportScreen() {
   }
 
   return (
-    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      // Android is edge-to-edge: the window no longer resizes for the keyboard, so pad on both platforms.
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets>
+        keyboardDismissMode="interactive">
         <View style={styles.header}>
           <ThemedText type="small" themeColor="textSecondary">
-            {t('report.about', { name })}
+            {t('report.about', { context, name })}
           </ThemedText>
           <ThemedText type="subtitle" accessibilityRole="header">
             {t('report.question')}
@@ -80,7 +91,10 @@ export default function ReportScreen() {
         </View>
 
         <RadioList
-          options={REPORT_REASONS.map((value) => ({ value, label: t(`report.reason_${value}`) }))}
+          options={REPORT_REASONS.map((value) => ({
+            value,
+            label: value === 'no_show' ? t('report.reason_no_show', { context }) : t(`report.reason_${value}`),
+          }))}
           value={reason}
           onChange={setReason}
         />
@@ -95,11 +109,11 @@ export default function ReportScreen() {
         />
 
         <ThemedText type="small" themeColor="textSecondary">
-          {t('report.anonymous')}
+          {t('report.anonymous', { context })}
         </ThemedText>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+      <View style={[styles.footer, { paddingBottom: keyboardShown ? Spacing.two : insets.bottom + Spacing.three }]}>
         {error ? (
           <ThemedText type="small" themeColor="danger">
             {error}
@@ -108,7 +122,7 @@ export default function ReportScreen() {
         <Button title={t('report.submit')} loading={report.isPending} onPress={submit} />
         <Button title={t('common.cancel')} variant="plain" disabled={report.isPending} onPress={() => router.back()} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

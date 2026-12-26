@@ -27,7 +27,7 @@ function completedRidesQuery(userId: string, offset: number) {
   return supabase
     .from('rides')
     .select(
-      `id, status, completed_at, price_eur, final_price_eur, pickup_address, dropoff_address, payment_method,
+      `id, kind, status, completed_at, price_eur, final_price_eur, pickup_address, dropoff_address, payment_method,
        passenger:profiles!rides_passenger_id_fkey(full_name),
        my_rating:ratings(stars)`,
     )

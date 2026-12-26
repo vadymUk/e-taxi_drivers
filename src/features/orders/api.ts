@@ -6,10 +6,13 @@ import { DEFAULT_RADIUS_KM, useDriverSettings } from '@/features/driver/api';
 import type { LatLng } from '@/lib/routing';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase';
-import type { OpenRideNearby, RideStatus } from '@/types/database';
+import type { Database, OpenRideNearby, OrderKind, RideStatus } from '@/types/database';
 
-export type { OpenRideNearby };
+export type OpenParcelNearby = Database['public']['Functions']['get_open_parcels_nearby']['Returns'][number];
+/** An open request from the driver's feed. A parcel's `passenger_*` fields are about its sender. */
+export type OpenOrder = (OpenRideNearby & { kind: 'ride' }) | (OpenParcelNearby & { kind: 'parcel' });
 
+/** Prefix of both feeds, rides and parcels. */
 export const openRidesKey = (userId: string | undefined) => ['open-rides', userId] as const;
 
 /** The driver drives on: the list follows the new position this often. */
@@ -17,7 +20,7 @@ const REFRESH_MS = 30_000;
 /** Just went online: the first position is on its way. */
 const WAITING_FOR_POSITION_MS = 5_000;
 
-export type OpenRidesFeed = {
+export type OpenOrdersFeed = {
   /**
    * Where the search is made from: the driver's last shared position, the same
    * one the server uses for "new request nearby" pushes. Null until the first
@@ -25,15 +28,15 @@ export type OpenRidesFeed = {
    */
   position: (LatLng & { updatedAt: string }) | null;
   radiusKm: number;
-  rides: OpenRideNearby[];
+  orders: OpenOrder[];
 };
 
 /**
- * Open ride requests within the driver's radius, nearest first. Runs only
+ * Open requests of one kind within the driver's radius, nearest first. Runs only
  * while the driver is online; kept fresh by Realtime (new, changed or taken
  * rides, own offers) and by a timer, since the driver moves.
  */
-export function useOpenRides() {
+export function useOpenOrders(kind: OrderKind) {
   const { session, profile } = useAuth();
   const queryClient = useQueryClient();
   const settings = useDriverSettings();
@@ -49,35 +52,34 @@ export function useOpenRides() {
   );
 
   return useQuery({
-    queryKey: [...openRidesKey(userId), radiusKm],
+    queryKey: [...openRidesKey(userId), kind, radiusKm],
     enabled,
     refetchInterval: (query) => (query.state.data && !query.state.data.position ? WAITING_FOR_POSITION_MS : REFRESH_MS),
-    queryFn: async (): Promise<OpenRidesFeed> => {
+    queryFn: async (): Promise<OpenOrdersFeed> => {
       const { data: location, error: locationError } = await supabase
         .from('driver_locations')
         .select('lat, lng, updated_at')
         .eq('driver_id', userId!)
         .maybeSingle();
       if (locationError) throw locationError;
-      if (!location) return { position: null, radiusKm, rides: [] };
+      if (!location) return { position: null, radiusKm, orders: [] };
 
-      const { data, error } = await supabase.rpc('get_open_rides_nearby', {
-        p_lat: location.lat,
-        p_lng: location.lng,
-        p_radius_km: radiusKm,
-      });
+      const position = { lat: location.lat, lng: location.lng, updatedAt: location.updated_at };
+      const args = { p_lat: location.lat, p_lng: location.lng, p_radius_km: radiusKm };
+      if (kind === 'parcel') {
+        const { data, error } = await supabase.rpc('get_open_parcels_nearby', args);
+        if (error) throw error;
+        return { position, radiusKm, orders: data.map((parcel) => ({ ...parcel, kind })) };
+      }
+      const { data, error } = await supabase.rpc('get_open_rides_nearby', args);
       if (error) throw error;
-      return {
-        position: { lat: location.lat, lng: location.lng, updatedAt: location.updated_at },
-        radiusKm,
-        rides: data,
-      };
+      return { position, radiusKm, orders: data.map((ride) => ({ ...ride, kind })) };
     },
   });
 }
 
 /** What the card says about the driver's own offer, if one is still in play. */
-export function myOfferState(ride: Pick<OpenRideNearby, 'my_offer_status' | 'my_offer_last_proposed_by'>) {
+export function myOfferState(ride: Pick<OpenOrder, 'my_offer_status' | 'my_offer_last_proposed_by'>) {
   if (ride.my_offer_status !== 'pending') return null;
   return ride.my_offer_last_proposed_by === 'passenger' ? 'passengerCountered' : 'mine';
 }
@@ -92,11 +94,14 @@ export const offerEventsKey = (offerId?: string) =>
 
 // RLS returns only the driver's own offer (one per ride and driver), and the
 // ride itself while it is open or while the driver has an offer on it.
-const ORDER_SELECT = `id, status, driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
+// The parcel_* rows exist only for parcels; `delivery` appears once the parcel is handed over.
+const ORDER_SELECT = `id, kind, status, driver_id, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
   distance_m, duration_s, scheduled_at, passengers_count, children_count, child_seat_needed, luggage_small, luggage_large,
   has_pets, pets_note, payment_method, comment, price_eur, final_price_eur, accepted_offer_id, expires_at,
   cancel_reason, cancelled_by, completed_at,
-  passenger:profiles!rides_passenger_id_fkey(id, full_name, passenger_rating_avg, passenger_rating_count, passenger_rides_completed),
+  passenger:profiles!rides_passenger_id_fkey(id, full_name, passenger_rating_avg, passenger_rating_count, passenger_rides_completed, passenger_parcels_completed),
+  parcel:parcel_details(*),
+  delivery:parcel_deliveries(*),
   offers:ride_offers!ride_offers_ride_id_fkey(id, price_eur, last_proposed_by, eta_min, message, status, updated_at),
   cancellations:ride_cancellations(id, offer_id, party, reason, reopened, created_at)`;
 
@@ -115,7 +120,7 @@ export type MyOffer = Order['offers'][number];
  * - `rejected`: the passenger turned the driver down;
  * - `accepted`: the passenger chose this driver and the ride is under way
  *   (assigned … in progress);
- * - `completed`: the driver took the passenger there;
+ * - `completed`: the driver took the passenger there or handed the parcel over;
  * - `closed`: cancelled, expired or given to another driver.
  */
 export type OrderPhase =

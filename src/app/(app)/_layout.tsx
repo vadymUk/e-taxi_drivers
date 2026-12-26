@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Platform, Pressable } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { useDriverTrackingSync } from '@/features/driver/api';
+import { useDefaultServices, useDriverTrackingSync } from '@/features/driver/api';
 import { usePushNotifications } from '@/features/notifications/use-push';
 
 // The tabs are always the base of this stack, so screens opened directly
@@ -30,6 +30,7 @@ const modalOptions = {
 export default function AppLayout() {
   const { t } = useTranslation();
   useDriverTrackingSync();
+  useDefaultServices();
   usePushNotifications();
 
   return (
@@ -43,6 +44,7 @@ export default function AppLayout() {
       <Stack.Screen name="ride/[id]/index" options={{ title: t('ride.title') }} />
       <Stack.Screen name="ride/[id]/chat" options={{ title: t('chat.title') }} />
       <Stack.Screen name="ride/[id]/cancel" options={{ ...modalOptions, title: t('stepBack.title') }} />
+      <Stack.Screen name="ride/[id]/deliver" options={{ ...modalOptions, title: t('deliver.title') }} />
       <Stack.Screen name="ride/[id]/rate" options={{ ...modalOptions, title: t('rate.title') }} />
       <Stack.Screen name="my-rating" options={{ title: t('myRating.title') }} />
       {/* A modal too, so it opens on top of the passenger's profile. */}

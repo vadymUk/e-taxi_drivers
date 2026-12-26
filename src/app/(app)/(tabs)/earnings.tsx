@@ -170,7 +170,7 @@ function RideRow({ ride }: { ride: CompletedRide }) {
       <RouteLines from={ride.pickup_address} to={ride.dropoff_address} />
       <View style={styles.cardFooter}>
         <ThemedText type="small" themeColor="textSecondary" style={styles.shrink}>
-          {[ride.passenger ? personName(t, ride.passenger.full_name) : null, t(`order.payment_${ride.payment_method}`)]
+          {[ride.kind === 'parcel' ? t('earnings.parcel') : null, ride.passenger ? personName(t, ride.passenger.full_name) : null, t(`order.payment_${ride.payment_method}`)]
             .filter(Boolean)
             .join(' · ')}
         </ThemedText>
@@ -183,7 +183,7 @@ function RideRow({ ride }: { ride: CompletedRide }) {
       {rateNow ? (
         <View style={[styles.badge, { backgroundColor: theme.tint }]}>
           <ThemedText type="smallBold" style={{ color: theme.onTint }}>
-            {t('rides.ratePassenger')}
+            {t('rides.ratePassenger', { context: ride.kind })}
           </ThemedText>
         </View>
       ) : null}

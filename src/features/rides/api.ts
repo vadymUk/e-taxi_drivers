@@ -7,7 +7,7 @@ import { startDriverTracking, TRACKED_RIDE_STATUSES, type TrackingStartResult } 
 import { orderKey, orderPhase, type ActiveRideStatus, type OrderPhase } from '@/features/orders/api';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase';
-import type { RideStatus } from '@/types/database';
+import type { OrderKind, RideStatus } from '@/types/database';
 
 export const myRidesKey = (userId: string | undefined) => ['my-rides', userId] as const;
 
@@ -19,16 +19,18 @@ const REFRESH_MS = 60_000;
 // on. The account is shared with the passenger app, and RLS would otherwise
 // also return the user's own rides as a passenger with other drivers' offers.
 // `my_rating`: RLS returns only ratings the user gave, so it is empty until the driver rates.
-const MY_RIDES_SELECT = `id, status, driver_id, pickup_address, dropoff_address, scheduled_at, price_eur, final_price_eur, expires_at, created_at, completed_at,
+const MY_RIDES_SELECT = `id, kind, status, driver_id, pickup_address, dropoff_address, scheduled_at, price_eur, final_price_eur, expires_at, created_at, completed_at,
   passenger:profiles!rides_passenger_id_fkey(full_name),
+  parcel:parcel_details(description),
   my_rating:ratings(stars),
   offers:ride_offers!ride_offers_ride_id_fkey!inner(id, status, price_eur, last_proposed_by)`;
 
-function myRidesQuery(userId: string) {
+function myRidesQuery(userId: string, kind: OrderKind) {
   return supabase
     .from('rides')
     .select(MY_RIDES_SELECT)
     .eq('offers.driver_id', userId)
+    .eq('kind', kind)
     .order('created_at', { ascending: false })
     .limit(MY_RIDES_LIMIT);
 }
@@ -65,12 +67,12 @@ export function groupMyRides(rides: MyRide[]): MyRides {
 }
 
 /**
- * Every request the driver offered on, newest first, with where it stands for
+ * Every ride or parcel the driver offered on, newest first, with where it stands for
  * the driver. Kept fresh through Realtime on the driver's rides and own offers
  * (a passenger's answer, cancellation or choice of another driver all touch
  * the driver's offer row).
  */
-export function useMyRides() {
+export function useMyRides(kind: OrderKind) {
   const queryClient = useQueryClient();
   const { session } = useAuth();
   const userId = session?.user.id;
@@ -85,11 +87,11 @@ export function useMyRides() {
   );
 
   return useQuery({
-    queryKey: myRidesKey(userId),
+    queryKey: [...myRidesKey(userId), kind],
     enabled: !!userId,
     refetchInterval: REFRESH_MS,
     queryFn: async (): Promise<MyRides> => {
-      const { data, error } = await myRidesQuery(userId!);
+      const { data, error } = await myRidesQuery(userId!, kind);
       if (error) throw error;
       const now = Date.now();
       return groupMyRides(data.map((ride) => ({ ...ride, phase: orderPhase(ride, userId, now) })));
@@ -110,7 +112,10 @@ export const PROGRESS_STEPS = [
   'completed',
 ] as const satisfies readonly RideStatus[];
 
-/** What the main button moves the ride to: on the way → arrived → start → finish. */
+/**
+ * What the main button moves the ride to: on the way → arrived → start → finish.
+ * A parcel's last step is not a status change but complete_parcel (features/parcels).
+ */
 export const NEXT_STATUS = {
   assigned: 'driver_en_route',
   driver_en_route: 'driver_arrived',
@@ -129,7 +134,7 @@ export function isTrackedRideStatus(status: RideStatus) {
   return (TRACKED_RIDE_STATUSES as readonly RideStatus[]).includes(status);
 }
 
-function useInvalidateRide(rideId: string) {
+export function useInvalidateRide(rideId: string) {
   const queryClient = useQueryClient();
   const { session } = useAuth();
   const userId = session?.user.id;

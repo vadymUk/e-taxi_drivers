@@ -66,7 +66,11 @@ export default function ProfileScreen() {
           />
           <ThemedText style={styles.linkLabel}>
             {rating.driver_rating_count > 0
-              ? `${Number(rating.driver_rating_avg).toFixed(1)} · ${t('profile.rides', { count: rating.driver_rides_completed })}`
+              ? [
+                  Number(rating.driver_rating_avg).toFixed(1),
+                  t('profile.rides', { count: rating.driver_rides_completed }),
+                  t('profile.parcels', { count: rating.driver_parcels_completed }),
+                ].join(' · ')
               : t('profile.noRating')}
           </ThemedText>
           <SymbolView

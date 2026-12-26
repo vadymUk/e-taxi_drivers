@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,6 +12,7 @@ import { TextField } from '@/components/ui/text-field';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useOrder } from '@/features/orders/api';
 import { useDriverCancelRide } from '@/features/rides/api';
+import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 
@@ -24,6 +26,8 @@ export default function StepBackScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
+  const keyboardShown = useKeyboardShown();
   const order = useOrder(id);
   const cancelRide = useDriverCancelRide(id);
 
@@ -39,6 +43,7 @@ export default function StepBackScreen() {
     );
   }
 
+  const context = order.data?.kind;
   const reasons: readonly Reason[] = order.data?.status === 'driver_arrived' ? ARRIVED_REASONS : ON_THE_WAY_REASONS;
 
   function submit() {
@@ -46,7 +51,7 @@ export default function StepBackScreen() {
       setError(t('stepBack.reasonRequired'));
       return;
     }
-    const text = reason === 'other' ? otherText.trim() : t(`stepBack.reason_${reason}`);
+    const text = reason === 'other' ? otherText.trim() : t(`stepBack.reason_${reason}`, { context });
     if (!text) {
       setError(t('stepBack.otherRequired'));
       return;
@@ -56,18 +61,21 @@ export default function StepBackScreen() {
   }
 
   return (
-    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      // Android is edge-to-edge: the window no longer resizes for the keyboard, so pad on both platforms.
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets>
+        keyboardDismissMode="interactive">
         <ThemedText type="subtitle" accessibilityRole="header">
           {t('stepBack.question')}
         </ThemedText>
 
         <RadioList
-          options={reasons.map((value) => ({ value, label: t(`stepBack.reason_${value}`) }))}
+          options={reasons.map((value) => ({ value, label: t(`stepBack.reason_${value}`, { context }) }))}
           value={reason}
           onChange={setReason}
         />
@@ -84,20 +92,20 @@ export default function StepBackScreen() {
         ) : null}
 
         <ThemedText type="small" themeColor="textSecondary">
-          {t('stepBack.note')}
+          {t('stepBack.note', { context })}
         </ThemedText>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+      <View style={[styles.footer, { paddingBottom: keyboardShown ? Spacing.two : insets.bottom + Spacing.three }]}>
         {error ? (
           <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         ) : null}
         <Button title={t('stepBack.submit')} variant="danger" loading={cancelRide.isPending} onPress={submit} />
-        <Button title={t('stepBack.keep')} variant="plain" disabled={cancelRide.isPending} onPress={() => router.back()} />
+        <Button title={t('stepBack.keep', { context })} variant="plain" disabled={cancelRide.isPending} onPress={() => router.back()} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

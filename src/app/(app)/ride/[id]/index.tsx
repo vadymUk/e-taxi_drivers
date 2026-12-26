@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Linking from 'expo-linking';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -19,6 +19,8 @@ import { RouteMap } from '@/features/map/route-map';
 import { isActiveRideStatus, useOrder, type MyOffer, type Order } from '@/features/orders/api';
 import { passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
 import { OrderDetailsSection } from '@/features/orders/order-details';
+import { DeliveryResult, parcelLabels } from '@/features/parcels/parcel-info';
+import { RecipientSection } from '@/features/parcels/recipient-section';
 import {
   DRIVER_CANCELLABLE_STATUSES,
   isTrackedRideStatus,
@@ -35,7 +37,7 @@ import { formatKm, formatPrice } from '@/lib/format';
 import { straightDistanceM } from '@/lib/geo';
 import { NAVIGATION_APPS, openNavigation, openRouteInGoogleMaps } from '@/lib/maps';
 import { personName } from '@/lib/names';
-import type { RideStatus } from '@/types/database';
+import type { OrderKind, RideStatus } from '@/types/database';
 
 export default function RideScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -97,6 +99,7 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
   // Still this driver's ride: the passenger chose the driver and nobody stepped back.
   const mine = offer?.status === 'accepted';
   const status = order.status;
+  const context = order.kind;
   const active = mine && isActiveRideStatus(status);
   const tracked = active && isTrackedRideStatus(status);
   const unread = useUnreadCounts().data?.[offer?.id ?? ''] ?? 0;
@@ -114,9 +117,10 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
   const canStepBack = mine && (DRIVER_CANCELLABLE_STATUSES as readonly RideStatus[]).includes(status);
   // A deleted account has no name left and can't be reported any more.
   const reportable = !!offer && !!order.passenger?.full_name;
+  const navTitle = toDestination ? t('ride.navToDropoff', { context }) : t('ride.navToPickup', { context });
 
   const navigate = () =>
-    Alert.alert(toDestination ? t('ride.navToDropoff') : t('ride.navToPickup'), t('ride.navChoose'), [
+    Alert.alert(navTitle, t('ride.navChoose'), [
       ...NAVIGATION_APPS.map((app) => ({
         text: t(`ride.nav_${app}`),
         onPress: () => void openNavigation(app, target).catch((e: unknown) => Alert.alert(errorMessage(e))),
@@ -128,6 +132,10 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
     if (!active) return;
     const to = NEXT_STATUS[status];
     setActionError(null);
+    if (order.kind === 'parcel' && to === 'completed') {
+      router.push({ pathname: '/ride/[id]/deliver', params: { id: order.id } });
+      return;
+    }
     const run = () => advance.mutate(to, { onError: (e) => setActionError(errorMessage(e)) });
     if (to !== 'completed') {
       run();
@@ -141,19 +149,21 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
+      <Stack.Screen options={{ title: t('ride.title', { context }) }} />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textSecondary} />}>
         <StatusBlock order={order} offer={offer} />
         {mine && status === 'completed' ? <RateBlock order={order} /> : null}
-        {tracked ? <TrackingWarning /> : null}
+        {mine && order.delivery ? <DeliveryResult delivery={order.delivery} /> : null}
+        {tracked ? <TrackingWarning kind={order.kind} /> : null}
         {status === 'driver_arrived' && mine ? <ArrivedCheck order={order} /> : null}
 
         {active ? (
           // The map itself takes no touches; a tap opens the navigation to the next stop.
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={toDestination ? t('ride.navToDropoff') : t('ride.navToPickup')}
+            accessibilityLabel={navTitle}
             onPress={navigate}
             style={({ pressed }) => pressed && styles.pressed}>
             <RouteMap pickup={pickup} dropoff={dropoff} driver={position} focus={focus} />
@@ -162,17 +172,19 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
 
         <View style={styles.priceRow}>
           <ThemedText type="subtitle">{price}</ThemedText>
-          <ThemedText themeColor="textSecondary">{t('ride.priceHint', { payment })}</ThemedText>
+          <ThemedText themeColor="textSecondary">{t('ride.priceHint', { context, payment })}</ThemedText>
         </View>
 
+        {active && order.kind === 'parcel' ? <RecipientSection rideId={order.id} /> : null}
+
         {order.passenger ? (
-          <Section title={t('order.passenger')}>
+          <Section title={t('order.passenger', { context })}>
             <View style={styles.passenger}>
               <ThemedText type="smallBold" style={styles.name}>
                 {personName(t, order.passenger.full_name)}
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                {passengerRatingLabel(t, order.passenger)}
+                {passengerRatingLabel(t, order.passenger, order.kind)}
               </ThemedText>
             </View>
             {mine ? (
@@ -195,7 +207,7 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
               </View>
             ) : null}
             <Button
-              title={t('order.passengerProfile')}
+              title={t('order.passengerProfile', { context })}
               variant="outline"
               size="compact"
               style={[styles.link, !reportable && styles.linkLast]}
@@ -203,12 +215,15 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
             />
             {reportable ? (
               <Button
-                title={t('report.actionPassenger')}
+                title={t('report.actionPassenger', { context })}
                 variant="outline"
                 size="compact"
                 style={[styles.link, styles.linkLast]}
                 onPress={() =>
-                  router.push({ pathname: '/report', params: { userId: order.passenger!.id, rideId: order.id } })
+                  router.push({
+                    pathname: '/report',
+                    params: { userId: order.passenger!.id, rideId: order.id, kind: order.kind },
+                  })
                 }
               />
             ) : null}
@@ -223,7 +238,7 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
             <ThemedText selectable>{order.pickup_address}</ThemedText>
             {position && active && !toDestination ? (
               <ThemedText type="small" themeColor="textSecondary">
-                {t('order.toPickupFull', { km: formatKm(straightDistanceM(position, pickup), language) })}
+                {t('order.toPickupFull', { context, km: formatKm(straightDistanceM(position, pickup), language) })}
               </ThemedText>
             ) : null}
             <ThemedText type="small" themeColor="textSecondary" style={styles.toLabel}>
@@ -262,15 +277,15 @@ function RideDetails({ order, refreshing, onRefresh }: RideDetailsProps) {
           ) : null}
           {active ? (
             <>
-              <Button title={t(`ride.next_${status}`)} loading={advance.isPending} onPress={next} />
+              <Button title={t(`ride.next_${status}`, { context })} loading={advance.isPending} onPress={next} />
               <Button
-                title={toDestination ? t('ride.navToDropoff') : t('ride.navToPickup')}
+                title={navTitle}
                 variant="secondary"
                 onPress={navigate}
               />
               {canStepBack ? (
                 <Button
-                  title={t('ride.stepBack')}
+                  title={t('ride.stepBack', { context })}
                   variant="plain"
                   disabled={advance.isPending}
                   onPress={() => router.push({ pathname: '/ride/[id]/cancel', params: { id: order.id } })}
@@ -289,6 +304,7 @@ function StatusBlock({ order, offer }: { order: Order; offer: MyOffer | undefine
   const { t } = useTranslation();
   const language = useLanguage();
   const status = order.status;
+  const context = order.kind;
   const mine = offer?.status === 'accepted';
   // The newest step back on this driver's offer, by either side.
   const steppedBack = offer
@@ -302,28 +318,28 @@ function StatusBlock({ order, offer }: { order: Order; offer: MyOffer | undefine
 
   if (!mine) {
     if (offer?.status === 'withdrawn') {
-      title = t('ride.youSteppedBack');
+      title = t('ride.youSteppedBack', { context });
       hint = steppedBack ? t('ride.yourReason', { reason: steppedBack.reason }) : null;
     } else {
-      title = t('ride.passengerDropped');
-      hint = steppedBack ? t('ride.passengerReason', { reason: steppedBack.reason }) : null;
+      title = t('ride.passengerDropped', { context });
+      hint = steppedBack ? t('ride.passengerReason', { context, reason: steppedBack.reason }) : null;
     }
   } else if (status === 'completed') {
-    title = t('ride.completedTitle');
-    hint = t('ride.completedHint');
+    title = t('ride.completedTitle', { context });
+    hint = t('ride.completedHint', { context });
   } else if (status === 'cancelled') {
-    title = t('offer.closed_cancelled');
-    hint = order.cancel_reason ? t('ride.passengerReason', { reason: order.cancel_reason }) : null;
+    title = t('offer.closed_cancelled', { context });
+    hint = order.cancel_reason ? t('ride.passengerReason', { context, reason: order.cancel_reason }) : null;
   } else if (isActiveRideStatus(status)) {
-    title = t(`rideStatus.${status}`);
+    title = t(`rideStatus.${status}`, { context });
     if (status === 'assigned') {
       hint = order.scheduled_at
-        ? t('ride.assignedScheduledHint', { when: whenLabel(t, order, language) })
-        : t('ride.assignedHint');
-    } else if (status === 'driver_en_route') hint = t('ride.enRouteHint');
-    else if (status === 'in_progress') hint = t('ride.inProgressHint');
+        ? t('ride.assignedScheduledHint', { context, when: whenLabel(t, order, language) })
+        : t('ride.assignedHint', { context });
+    } else if (status === 'driver_en_route') hint = t('ride.enRouteHint', { context });
+    else if (status === 'in_progress') hint = t('ride.inProgressHint', { context });
   } else {
-    title = t(`rideStatus.${status}`);
+    title = t(`rideStatus.${status}`, { context });
   }
 
   return (
@@ -331,7 +347,7 @@ function StatusBlock({ order, offer }: { order: Order; offer: MyOffer | undefine
       <ThemedText type="subtitle" accessibilityRole="header">
         {title}
       </ThemedText>
-      {mine ? <RideProgress status={status} /> : null}
+      {mine ? <RideProgress status={status} kind={order.kind} /> : null}
       {hint ? <ThemedText themeColor="textSecondary">{hint}</ThemedText> : null}
     </View>
   );
@@ -346,7 +362,7 @@ function RateBlock({ order }: { order: Order }) {
 
   if (myRating.data) {
     return (
-      <Section title={t('ride.yourRating')}>
+      <Section title={t('ride.yourRating', { context: order.kind })}>
         <View style={styles.rating}>
           <Stars value={myRating.data.stars} size={20} />
           {myRating.data.comment ? <ThemedText>{myRating.data.comment}</ThemedText> : null}
@@ -358,7 +374,7 @@ function RateBlock({ order }: { order: Order }) {
   if (!canRate(order)) return null;
 
   return (
-    <Section title={t('ride.rateTitle')}>
+    <Section title={t('ride.rateTitle', { context: order.kind })}>
       <View style={[styles.rating, styles.rateNow]}>
         <StarsInput
           value={0}
@@ -374,10 +390,25 @@ function RateBlock({ order }: { order: Order }) {
   );
 }
 
-/** At the pickup: count the people and the bags before starting. */
+/** At the pickup: count the people and the bags, or look at the parcel, before starting. */
 function ArrivedCheck({ order }: { order: Order }) {
   const { t } = useTranslation();
   const theme = useTheme();
+  const language = useLanguage();
+
+  if (order.kind === 'parcel') {
+    if (!order.parcel) return null;
+    return (
+      <ThemedView type="backgroundElement" style={[styles.card, { borderColor: theme.tint }]}>
+        <ThemedText type="smallBold">{t('parcel.arrivedCheck')}</ThemedText>
+        <ThemedText>{[order.parcel.description, ...parcelLabels(t, order.parcel, language)].join(' · ')}</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          {t('parcel.arrivedHint')}
+        </ThemedText>
+      </ThemedView>
+    );
+  }
+
   const lines = [
     t('order.passengersCount', { count: order.passengers_count }),
     order.children_count > 0
@@ -401,7 +432,7 @@ function ArrivedCheck({ order }: { order: Order }) {
 }
 
 /** The passenger follows the driver on the map: say so when the position is not being sent. */
-function TrackingWarning() {
+function TrackingWarning({ kind }: { kind: OrderKind }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -429,7 +460,7 @@ function TrackingWarning() {
   return (
     <ThemedView type="backgroundElement" style={[styles.card, { borderColor: theme.danger }]}>
       <ThemedText type="small" themeColor="danger">
-        {servicesEnabled ? t('ride.notSharing') : t('errors.location_off')}
+        {servicesEnabled ? t('ride.notSharing', { context: kind }) : t('errors.location_off')}
       </ThemedText>
       <Button
         title={canAsk ? t('orders.allowLocation') : t('orders.openSettings')}

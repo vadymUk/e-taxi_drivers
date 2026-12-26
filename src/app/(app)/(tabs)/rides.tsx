@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
@@ -6,9 +7,11 @@ import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from '
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Segmented } from '@/components/ui/segmented';
 import { TabScreen } from '@/components/ui/tab-screen';
 import { Radius, Spacing } from '@/constants/theme';
 import { useUnreadCounts } from '@/features/chat/api';
+import { takenKinds, useDriverSettings } from '@/features/driver/api';
 import type { ActiveRideStatus } from '@/features/orders/api';
 import { RouteLines } from '@/features/orders/order-card';
 import { needsRating } from '@/features/ratings/api';
@@ -18,11 +21,16 @@ import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatPrice } from '@/lib/format';
 import { personName } from '@/lib/names';
+import type { OrderKind } from '@/types/database';
 
 export default function RidesScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
-  const rides = useMyRides();
+  // Until the driver picks: parcels first for a driver who takes only parcels.
+  const [chosenKind, setChosenKind] = useState<OrderKind | null>(null);
+  const taken = takenKinds(useDriverSettings().data);
+  const kind = chosenKind ?? taken[0] ?? 'ride';
+  const rides = useMyRides(kind);
   const unread = useUnreadCounts().data ?? {};
 
   const sections = rides.data
@@ -40,6 +48,15 @@ export default function RidesScreen() {
       refreshControl={
         <RefreshControl refreshing={rides.isRefetching} onRefresh={() => void rides.refetch()} tintColor={theme.textSecondary} />
       }>
+      <Segmented
+        options={[
+          { value: 'ride', label: t('rides.kindRide') },
+          { value: 'parcel', label: t('rides.kindParcel') },
+        ]}
+        value={kind}
+        onChange={setChosenKind}
+        accessibilityLabel={t('rides.kind')}
+      />
       {rides.isPending ? (
         <ActivityIndicator color={theme.textSecondary} style={styles.loader} />
       ) : rides.isError ? (
@@ -50,8 +67,8 @@ export default function RidesScreen() {
       ) : empty ? (
         <EmptyState
           icon={{ ios: 'list.bullet.rectangle', android: 'receipt_long', web: 'receipt_long' }}
-          title={t('rides.empty')}
-          hint={t('rides.emptyHint')}
+          title={t('rides.empty', { context: kind })}
+          hint={t('rides.emptyHint', { context: kind })}
         />
       ) : (
         sections.map(([key, list]) =>
@@ -73,16 +90,16 @@ export default function RidesScreen() {
 
 /** One short line about where the ride stands for the driver. */
 function stateLabel(t: TFunction, ride: MyRide): string {
-  const { phase } = ride;
-  if (phase === 'accepted') return t(`rideStatus.${ride.status as ActiveRideStatus}`);
+  const { phase, kind: context } = ride;
+  if (phase === 'accepted') return t(`rideStatus.${ride.status as ActiveRideStatus}`, { context });
   if (phase === 'completed') return t('rides.state_completed');
-  if (phase === 'waitingForPassenger') return t('rides.waiting');
+  if (phase === 'waitingForPassenger') return t('rides.waiting', { context });
   if (phase === 'passengerCountered') return t('rides.yourTurn');
-  if (phase === 'rejected') return t('rides.state_rejected');
+  if (phase === 'rejected') return t('rides.state_rejected', { context });
   if (phase === 'open') {
     return ride.offers[0]?.status === 'withdrawn' ? t('rides.state_withdrawn') : t('rides.state_offerExpired');
   }
-  return t(`rides.state_${phase.closed}`);
+  return t(`rides.state_${phase.closed}`, { context });
 }
 
 function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: number }) {
@@ -98,9 +115,9 @@ function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: numb
     unreadMessages > 0
       ? t('rides.newMessages', { count: unreadMessages })
       : ride.phase === 'passengerCountered'
-        ? t('rides.passengerOffers', { price: formatPrice(price, language) })
+        ? t('rides.passengerOffers', { context: ride.kind, price: formatPrice(price, language) })
         : ride.phase === 'completed' && needsRating(ride)
-          ? t('rides.ratePassenger')
+          ? t('rides.ratePassenger', { context: ride.kind })
           : null;
 
   return (
@@ -121,6 +138,7 @@ function RideCard({ ride, unreadMessages }: { ride: MyRide; unreadMessages: numb
         </ThemedText>
         <ThemedText type="smallBold">{formatPrice(price, language)}</ThemedText>
       </View>
+      {ride.parcel ? <ThemedText numberOfLines={1}>{ride.parcel.description}</ThemedText> : null}
       <RouteLines from={ride.pickup_address} to={ride.dropoff_address} />
       <ThemedText type="small" themeColor="textSecondary">
         {[

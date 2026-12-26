@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,6 +12,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useOrder } from '@/features/orders/api';
 import { canRate, useMyRating, useRateRide } from '@/features/ratings/api';
 import { StarsInput } from '@/features/ratings/stars';
+import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { useTheme } from '@/hooks/use-theme';
 import { errorMessage } from '@/lib/errors';
 import { personName } from '@/lib/names';
@@ -23,6 +25,8 @@ export default function RatePassengerScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
+  const keyboardShown = useKeyboardShown();
   const order = useOrder(id);
   const myRating = useMyRating(id);
   const passenger = order.data?.passenger ?? null;
@@ -71,14 +75,19 @@ export default function RatePassengerScreen() {
   }
 
   return (
-    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      // Android is edge-to-edge: the window no longer resizes for the keyboard, so pad on both platforms.
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets>
+        keyboardDismissMode="interactive">
         <ThemedText type="subtitle" accessibilityRole="header">
-          {passenger ? t('rate.question', { name: personName(t, passenger.full_name) }) : t('rate.questionNoName')}
+          {passenger
+            ? t('rate.question', { context: order.data?.kind, name: personName(t, passenger.full_name) })
+            : t('rate.questionNoName', { context: order.data?.kind })}
         </ThemedText>
 
         <View style={styles.starsBlock}>
@@ -101,11 +110,11 @@ export default function RatePassengerScreen() {
           style={styles.multiline}
         />
         <ThemedText type="small" themeColor="textSecondary">
-          {t('rate.anonymousHint')}
+          {t('rate.anonymousHint', { context: order.data?.kind })}
         </ThemedText>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+      <View style={[styles.footer, { paddingBottom: keyboardShown ? Spacing.two : insets.bottom + Spacing.three }]}>
         {error ? (
           <ThemedText type="small" themeColor="danger">
             {error}
@@ -113,7 +122,7 @@ export default function RatePassengerScreen() {
         ) : null}
         <Button title={t('rate.submit')} loading={rate.isPending} onPress={submit} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

@@ -70,10 +70,10 @@ export default function UserProfileScreen() {
           {rated ? (
             <RatingHeadline average={Number(user.passenger_rating_avg)} count={user.passenger_rating_count} />
           ) : (
-            <ThemedText themeColor="textSecondary">{t('order.newPassenger')}</ThemedText>
+            <ThemedText themeColor="textSecondary">{t('profile.noRating')}</ThemedText>
           )}
           <ThemedText type="small" themeColor="textSecondary">
-            {t('profile.rides', { count: user.passenger_rides_completed })}
+            {`${t('profile.rides', { count: user.passenger_rides_completed })} · ${t('profile.parcels', { count: user.passenger_parcels_completed })}`}
           </ThemedText>
         </View>
 

@@ -15,13 +15,9 @@ import { myProfileKey, useAuth } from '@/features/auth/auth-provider';
 import { useTheme } from '@/hooks/use-theme';
 import { currentLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
+import { isValidPhone, normalizePhone } from '@/lib/phone';
 import { supabase } from '@/lib/supabase';
 
-const PHONE_RE = /^\+[1-9]\d{6,14}$/;
-
-export function normalizePhone(input: string): string {
-  return input.replace(/[\s\-().]/g, '');
-}
 
 type ProfileFormProps = {
   /** Onboarding asks for consent; editing an existing profile does not. */
@@ -47,7 +43,7 @@ export function ProfileForm({ mode, title, onSaved }: ProfileFormProps) {
     const normalizedPhone = normalizePhone(phone);
     const next: typeof errors = {};
     if (!fullName) next.name = t('onboarding.nameRequired');
-    if (!PHONE_RE.test(normalizedPhone)) next.phone = t('onboarding.phoneInvalid');
+    if (!isValidPhone(normalizedPhone)) next.phone = t('onboarding.phoneInvalid');
     if (mode === 'onboarding' && !consent) next.consent = t('onboarding.consentRequired');
     setErrors(next);
     if (Object.keys(next).length > 0 || !session) return;

@@ -87,7 +87,7 @@ export function useUserProfile(userId: string) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, full_name, avatar_url, passenger_rating_avg, passenger_rating_count, passenger_rides_completed, deleted_at')
+        .select('id, full_name, avatar_url, passenger_rating_avg, passenger_rating_count, passenger_rides_completed, passenger_parcels_completed, deleted_at')
         .eq('id', userId)
         .maybeSingle();
       if (error) throw error;
@@ -108,7 +108,7 @@ export function useMyDriverRating() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('profiles')
-        .select('driver_rating_avg, driver_rating_count, driver_rides_completed')
+        .select('driver_rating_avg, driver_rating_count, driver_rides_completed, driver_parcels_completed')
         .eq('id', userId!)
         .single();
       if (error) throw error;

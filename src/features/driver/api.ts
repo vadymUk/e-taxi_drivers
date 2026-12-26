@@ -14,7 +14,7 @@ import {
 } from '@/features/driver/location-task';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase';
-import type { DriverSettings, Vehicle } from '@/types/database';
+import type { DriverSettings, OrderKind, Vehicle } from '@/types/database';
 
 export const RADIUS_OPTIONS = [30, 75, 150, 300] as const;
 export const DEFAULT_RADIUS_KM = 30;
@@ -88,8 +88,25 @@ export function useSaveVehicle() {
 }
 
 // ---------------------------------------------------------------------------
-// Online switch and radius
+// Online switch, radius and what the driver takes
 // ---------------------------------------------------------------------------
+
+type Settings = Pick<DriverSettings, 'is_online' | 'radius_km' | 'accepts_rides' | 'accepts_parcels'>;
+
+const toSettings = ({ is_online, radius_km, accepts_rides, accepts_parcels }: DriverSettings): Settings => ({
+  is_online,
+  radius_km,
+  accepts_rides,
+  accepts_parcels,
+});
+
+/** What the driver takes: both unless they chose otherwise (null: not chosen yet, see useDefaultServices). */
+export function takenKinds(settings: Settings | undefined): OrderKind[] {
+  const kinds: OrderKind[] = [];
+  if (settings?.accepts_rides !== false) kinds.push('ride');
+  if (settings?.accepts_parcels !== false) kinds.push('parcel');
+  return kinds;
+}
 
 export function useDriverSettings() {
   const { session } = useAuth();
@@ -97,15 +114,15 @@ export function useDriverSettings() {
   return useQuery({
     queryKey: settingsKey(userId),
     enabled: !!userId,
-    queryFn: async (): Promise<Pick<DriverSettings, 'is_online' | 'radius_km'>> => {
+    queryFn: async (): Promise<Settings> => {
       const { data, error } = await supabase
         .from('driver_settings')
-        .select('is_online, radius_km')
+        .select('is_online, radius_km, accepts_rides, accepts_parcels')
         .eq('driver_id', userId!)
         .maybeSingle();
       if (error) throw error;
       // No row yet: the driver has never been online.
-      return data ?? { is_online: false, radius_km: DEFAULT_RADIUS_KM };
+      return data ?? { is_online: false, radius_km: DEFAULT_RADIUS_KM, accepts_rides: true, accepts_parcels: null };
     },
   });
 }
@@ -150,10 +167,43 @@ export function useSetOnline() {
       return setOnlineOnServer(false, radiusKm);
     },
     onSuccess: (row) => {
-      queryClient.setQueryData(settingsKey(userId), { is_online: row.is_online, radius_km: row.radius_km });
+      queryClient.setQueryData(settingsKey(userId), toSettings(row));
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: trackingKey }),
   });
+}
+
+/** What the driver takes: it decides the lists on the orders tab and the "nearby" notifications. */
+export function useSetServices() {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const userId = session?.user.id;
+
+  return useMutation({
+    mutationFn: async ({ rides, parcels }: { rides: boolean; parcels: boolean }) => {
+      const { data, error } = await supabase.rpc('set_driver_services', { p_rides: rides, p_parcels: parcels });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (row) => queryClient.setQueryData(settingsKey(userId), toSettings(row)),
+  });
+}
+
+/**
+ * Drivers take parcels unless they turn them off, but the server sends parcel
+ * notifications only once an app that knows parcels has said so (older
+ * versions could not open them). This says it, once per driver.
+ */
+export function useDefaultServices() {
+  const { profile } = useAuth();
+  const settings = useDriverSettings().data;
+  const { mutate } = useSetServices();
+  const undecided = profile?.driver_status === 'approved' && settings?.accepts_parcels === null;
+  const rides = settings?.accepts_rides ?? true;
+
+  useEffect(() => {
+    if (undecided) mutate({ rides, parcels: true });
+  }, [undecided, rides, mutate]);
 }
 
 // ---------------------------------------------------------------------------

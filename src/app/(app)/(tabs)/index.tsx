@@ -16,20 +16,23 @@ import { useAuth } from '@/features/auth/auth-provider';
 import {
   DEFAULT_RADIUS_KM,
   RADIUS_OPTIONS,
+  takenKinds,
   useDriverSettings,
   useRequestAlwaysPermission,
   useSetOnline,
+  useSetServices,
   useTrackedRide,
   useTrackingState,
 } from '@/features/driver/api';
 import { PushPromptCard } from '@/features/notifications/push-prompt-card';
-import { openRidesKey, useOpenRides } from '@/features/orders/api';
+import { openRidesKey, useOpenOrders } from '@/features/orders/api';
 import { OrderCard } from '@/features/orders/order-card';
 import { OrdersMap } from '@/features/orders/orders-map';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
 import { formatKm } from '@/lib/format';
+import type { OrderKind } from '@/types/database';
 
 type ViewMode = 'list' | 'map';
 const VIEW_MODE_KEY = 'orders.viewMode';
@@ -38,21 +41,36 @@ function savedViewMode(): ViewMode {
   return globalThis.localStorage?.getItem(VIEW_MODE_KEY) === 'map' ? 'map' : 'list';
 }
 
+const KIND_KEY = 'orders.kind';
+
+function savedKind(): OrderKind {
+  return globalThis.localStorage?.getItem(KIND_KEY) === 'parcel' ? 'parcel' : 'ride';
+}
+
 export default function OrdersScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
   const queryClient = useQueryClient();
   const { profile, session } = useAuth();
   const status = profile?.driver_status;
-  const feed = useOpenRides();
   const settings = useDriverSettings();
   const [viewMode, setViewMode] = useState<ViewMode>(savedViewMode);
+  const [chosenKind, setChosenKind] = useState<OrderKind>(savedKind);
+  // A driver who takes only one kind sees that one, without the switch.
+  const taken = takenKinds(settings.data);
+  const kind = taken.length === 1 ? taken[0] : chosenKind;
+  const feed = useOpenOrders(kind);
   // A finger on the map: the page holds still so that the map gets the drag.
   const [mapTouched, setMapTouched] = useState(false);
 
   const changeViewMode = (mode: ViewMode) => {
     setViewMode(mode);
     globalThis.localStorage?.setItem(VIEW_MODE_KEY, mode);
+  };
+
+  const changeKind = (next: OrderKind) => {
+    setChosenKind(next);
+    globalThis.localStorage?.setItem(KIND_KEY, next);
   };
 
   const onRefresh = () => {
@@ -86,28 +104,59 @@ export default function OrdersScreen() {
         <>
           <OnlineCard />
           {settings.data?.is_online ? <PushPromptCard /> : null}
-          <OrdersList viewMode={viewMode} onViewModeChange={changeViewMode} onMapTouching={setMapTouched} />
+          <OrdersList
+            kind={kind}
+            onKindChange={taken.length > 1 ? changeKind : null}
+            viewMode={viewMode}
+            onViewModeChange={changeViewMode}
+            onMapTouching={setMapTouched}
+          />
         </>
       )}
     </TabScreen>
   );
 }
 
-/** The open requests nearby, as a list or on a map, or why there are none. */
-function OrdersList({
-  viewMode,
-  onViewModeChange,
-  onMapTouching,
-}: {
+type OrdersListProps = {
+  kind: OrderKind;
+  /** Null: the driver takes only this kind, nothing to switch. */
+  onKindChange: ((kind: OrderKind) => void) | null;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   onMapTouching: (touching: boolean) => void;
-}) {
+};
+
+/** Rides or parcels nearby, with the switch between them when the driver takes both. */
+function OrdersList({ onKindChange, ...props }: OrdersListProps) {
+  const { t } = useTranslation();
+  const isOnline = useDriverSettings().data?.is_online;
+
+  return (
+    <View style={styles.list}>
+      {isOnline && onKindChange ? (
+        <Segmented
+          options={[
+            { value: 'ride', label: t('orders.kindRide') },
+            { value: 'parcel', label: t('orders.kindParcel') },
+          ]}
+          value={props.kind}
+          onChange={onKindChange}
+          accessibilityLabel={t('orders.kind')}
+        />
+      ) : null}
+      <KindOrders {...props} />
+    </View>
+  );
+}
+
+/** The open requests of one kind, as a list or on a map, or why there are none. */
+function KindOrders({ kind, viewMode, onViewModeChange, onMapTouching }: Omit<OrdersListProps, 'onKindChange'>) {
   const { t } = useTranslation();
   const theme = useTheme();
   const language = useLanguage();
   const settings = useDriverSettings();
-  const feed = useOpenRides();
+  const feed = useOpenOrders(kind);
+  const context = kind;
 
   if (!settings.data?.is_online) {
     return (
@@ -140,7 +189,7 @@ function OrdersList({
       />
     );
   }
-  const { position, radiusKm, rides } = feed.data;
+  const { position, radiusKm, orders } = feed.data;
   const km = formatKm(radiusKm * 1000, language);
   // The map needs a native view; on the web only the list is there.
   const canMap = Platform.OS === 'android' || Platform.OS === 'ios';
@@ -151,27 +200,33 @@ function OrdersList({
     content = (
       <>
         <ThemedText type="small" themeColor="textSecondary">
-          {rides.length > 0 ? t('orders.foundMap', { count: rides.length, km }) : t('orders.mapEmpty', { km })}
+          {orders.length > 0
+            ? t('orders.foundMap', { context, count: orders.length, km })
+            : t('orders.mapEmpty', { context, km })}
         </ThemedText>
-        <OrdersMap position={position} radiusKm={radiusKm} rides={rides} onTouching={onMapTouching} />
+        <OrdersMap position={position} radiusKm={radiusKm} rides={orders} onTouching={onMapTouching} />
       </>
     );
-  } else if (rides.length === 0) {
+  } else if (orders.length === 0) {
     content = (
       <EmptyState
-        icon={{ ios: 'car', android: 'local_taxi', web: 'local_taxi' }}
-        title={t('orders.emptyTitle')}
-        hint={t('orders.emptyHint', { km })}
+        icon={
+          kind === 'parcel'
+            ? { ios: 'shippingbox', android: 'package_2', web: 'package_2' }
+            : { ios: 'car', android: 'local_taxi', web: 'local_taxi' }
+        }
+        title={t('orders.emptyTitle', { context })}
+        hint={t('orders.emptyHint', { context, km })}
       />
     );
   } else {
     content = (
       <>
         <ThemedText type="small" themeColor="textSecondary">
-          {t('orders.found', { count: rides.length, km })}
+          {t('orders.found', { context, count: orders.length, km })}
         </ThemedText>
-        {rides.map((ride) => (
-          <OrderCard key={ride.id} ride={ride} />
+        {orders.map((order) => (
+          <OrderCard key={order.id} ride={order} />
         ))}
       </>
     );
@@ -239,6 +294,8 @@ function OnlineCard() {
         />
       </View>
 
+      <ServicesChoice />
+
       <TrackingStatus online={online && !setOnline.isPending} onRetry={() => change({ online: true })} />
 
       {error ? (
@@ -252,6 +309,45 @@ function OnlineCard() {
         </ThemedText>
       ) : null}
     </ThemedView>
+  );
+}
+
+type Services = 'both' | OrderKind;
+
+/** "What I take": passengers, parcels or both. Three options, so that "nothing" cannot be chosen. */
+function ServicesChoice() {
+  const { t } = useTranslation();
+  const settings = useDriverSettings();
+  const setServices = useSetServices();
+  const pending = setServices.isPending ? setServices.variables : undefined;
+  const taken = takenKinds(settings.data);
+  const rides = pending?.rides ?? taken.includes('ride');
+  const parcels = pending?.parcels ?? taken.includes('parcel');
+  const value: Services = rides && parcels ? 'both' : parcels ? 'parcel' : 'ride';
+
+  return (
+    <View style={styles.group}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {t('orders.services')}
+      </ThemedText>
+      <Segmented<Services>
+        options={[
+          { value: 'both', label: t('orders.servicesAll') },
+          { value: 'ride', label: t('orders.kindRide') },
+          { value: 'parcel', label: t('orders.kindParcel') },
+        ]}
+        value={value}
+        onChange={(next) => {
+          if (settings.data && !setServices.isPending && next !== value) {
+            setServices.mutate({ rides: next !== 'parcel', parcels: next !== 'ride' });
+          }
+        }}
+        accessibilityLabel={t('orders.services')}
+      />
+      <ThemedText type="small" themeColor={setServices.isError ? 'danger' : 'textSecondary'}>
+        {setServices.isError ? errorMessage(setServices.error) : t('orders.servicesHint')}
+      </ThemedText>
+    </View>
   );
 }
 

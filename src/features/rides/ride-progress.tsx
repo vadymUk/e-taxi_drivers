@@ -4,12 +4,12 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { RideStatus } from '@/types/database';
+import type { OrderKind, RideStatus } from '@/types/database';
 
 import { PROGRESS_STEPS } from './api';
 
 /** Assigned → on the way → arrived → in progress → completed, with the current step marked. */
-export function RideProgress({ status }: { status: RideStatus }) {
+export function RideProgress({ status, kind }: { status: RideStatus; kind: OrderKind }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const current = (PROGRESS_STEPS as readonly RideStatus[]).indexOf(status);
@@ -25,7 +25,7 @@ export function RideProgress({ status }: { status: RideStatus }) {
       accessibilityLabel={t('progress.label', {
         step: current + 1,
         total: PROGRESS_STEPS.length,
-        status: t(`rideStatus.${status}`),
+        status: t(`rideStatus.${status}`, { context: kind }),
       })}
       accessibilityValue={{ min: 1, max: PROGRESS_STEPS.length, now: current + 1 }}
       style={styles.row}>
@@ -47,7 +47,7 @@ export function RideProgress({ status }: { status: RideStatus }) {
             themeColor={index <= current ? 'text' : 'textSecondary'}
             numberOfLines={2}
             style={styles.label}>
-            {t(`progress.${step}`)}
+            {t(`progress.${step}`, { context: kind })}
           </ThemedText>
         </View>
       ))}

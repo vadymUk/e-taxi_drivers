@@ -67,7 +67,7 @@ export default function MyRatingScreen() {
           <ThemedText type="subtitle">{t('profile.noRating')}</ThemedText>
         )}
         <ThemedText type="small" themeColor="textSecondary">
-          {t('profile.rides', { count: me.driver_rides_completed })}
+          {`${t('profile.rides', { count: me.driver_rides_completed })} · ${t('profile.parcels', { count: me.driver_parcels_completed })}`}
         </ThemedText>
         <ThemedText themeColor="textSecondary">{t('myRating.hint')}</ThemedText>
       </View>
