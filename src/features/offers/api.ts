@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 
 import { useAuth } from '@/features/auth/auth-provider';
+import { carKey } from '@/features/driver/api';
 import { offerEventsKey, openRidesKey, orderKey } from '@/features/orders/api';
 import { supabase } from '@/lib/supabase';
 
@@ -55,6 +56,8 @@ function useInvalidateOrder(rideId: string) {
       queryClient.invalidateQueries({ queryKey: orderKey(rideId) }),
       queryClient.invalidateQueries({ queryKey: offerEventsKey() }),
       queryClient.invalidateQueries({ queryKey: openRidesKey(session?.user.id) }),
+      // Refused for want of seats: show how many there are now.
+      queryClient.invalidateQueries({ queryKey: carKey(session?.user.id) }),
     ]);
 }
 

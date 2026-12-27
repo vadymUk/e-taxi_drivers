@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Segmented } from '@/components/ui/segmented';
 import { TabScreen } from '@/components/ui/tab-screen';
 import { Radius, Spacing } from '@/constants/theme';
+import { CarBanner } from '@/features/car/car-banner';
 import { useUnreadCounts } from '@/features/chat/api';
 import { takenKinds, useDriverSettings } from '@/features/driver/api';
 import type { ActiveRideStatus } from '@/features/orders/api';
@@ -48,6 +49,7 @@ export default function RidesScreen() {
       refreshControl={
         <RefreshControl refreshing={rides.isRefetching} onRefresh={() => void rides.refetch()} tintColor={theme.textSecondary} />
       }>
+      <CarBanner />
       <Segmented
         options={[
           { value: 'ride', label: t('rides.kindRide') },

@@ -32,7 +32,8 @@ export type OpenOrdersFeed = {
 };
 
 /**
- * Open requests of one kind within the driver's radius, nearest first. Runs only
+ * Open requests of one kind within the driver's radius: on the driver's way first,
+ * then the nearest. Runs only
  * while the driver is online; kept fresh by Realtime (new, changed or taken
  * rides, own offers) and by a timer, since the driver moves.
  */

@@ -12,6 +12,7 @@ import { PRIVACY_POLICY_URL } from '@/constants/links';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
 import { useMyVehicle } from '@/features/driver/api';
+import { OnWayPushSettings } from '@/features/driver/on-way-push';
 import { PushSettings } from '@/features/notifications/push-settings';
 import { useMyDriverRating } from '@/features/ratings/api';
 import { useBlockedUsers } from '@/features/safety/api';
@@ -108,6 +109,7 @@ export default function ProfileScreen() {
       <VehicleSection />
 
       <PushSettings />
+      {profile.driver_status === 'approved' ? <OnWayPushSettings /> : null}
 
       <View style={styles.section}>
         <ThemedText type="smallBold" themeColor="textSecondary">

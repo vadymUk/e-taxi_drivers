@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
+import { seatsShortage, useCarNow } from '@/features/car/api';
 import { parcelLabels } from '@/features/parcels/parcel-info';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage, type Language } from '@/i18n';
@@ -81,6 +82,19 @@ export function myOfferLabel(t: TFunction, ride: OpenOrder, language: Language) 
   return state === 'passengerCountered' ? t('order.passengerCountered', { context: ride.kind, price }) : t('order.myOffer', { price });
 }
 
+/** "On the way": taking this order hardly lengthens the driver's trip. */
+export function OnWayBadge() {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  return (
+    <View style={[styles.badge, { backgroundColor: theme.success }]}>
+      <ThemedText type="smallBold" style={{ color: theme.background }}>
+        {t('order.onTheWay')}
+      </ThemedText>
+    </View>
+  );
+}
+
 /**
  * The passenger's route as they chose it, both addresses in full: the driver
  * decides from them whether the trip suits.
@@ -107,6 +121,7 @@ export function OrderCard({ ride }: { ride: OpenOrder }) {
   const language = useLanguage();
   const trip = tripLabel(t, ride, language);
   const offer = myOfferLabel(t, ride, language);
+  const seats = seatsShortage(useCarNow().data, ride);
 
   return (
     <Pressable
@@ -117,6 +132,7 @@ export function OrderCard({ ride }: { ride: OpenOrder }) {
         { backgroundColor: theme.backgroundElement, borderColor: offer ? theme.tint : 'transparent' },
         pressed && styles.pressed,
       ]}>
+      {ride.on_the_way ? <OnWayBadge /> : null}
       <View style={styles.header}>
         <ThemedText type="smallBold">
           {t('order.toPickup', { context: ride.kind, km: formatKm(ride.pickup_distance_m, language) })}
@@ -145,6 +161,11 @@ export function OrderCard({ ride }: { ride: OpenOrder }) {
           {needsLabels(t, ride).join(' · ')}
         </ThemedText>
       )}
+      {seats !== null ? (
+        <ThemedText type="smallBold" themeColor="danger">
+          {t('order.noSeats', { seats })}
+        </ThemedText>
+      ) : null}
       <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
         {`${personName(t, ride.passenger_name)} · ${passengerRatingLabel(t, ride, ride.kind)}`}
       </ThemedText>

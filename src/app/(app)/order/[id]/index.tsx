@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Section } from '@/components/ui/section';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
+import { seatsShortage, useCarNow } from '@/features/car/api';
 import { useUnreadCounts } from '@/features/chat/api';
 import { RouteMap } from '@/features/map/route-map';
 import {
@@ -30,7 +31,7 @@ import {
   type Order,
   type OrderPhase,
 } from '@/features/orders/api';
-import { passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
+import { OnWayBadge, passengerRatingLabel, tripLabel, whenLabel } from '@/features/orders/order-card';
 import { OrderDetailsSection } from '@/features/orders/order-details';
 import { useTheme } from '@/hooks/use-theme';
 import { useLanguage } from '@/i18n';
@@ -98,7 +99,10 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const language = useLanguage();
   const { session } = useAuth();
   // The driver's last shared position: the same one the list is searched from.
-  const position = useOpenOrders(order.kind).data?.position ?? null;
+  const feed = useOpenOrders(order.kind).data;
+  const position = feed?.position ?? null;
+  const onTheWay = feed?.orders.find((nearby) => nearby.id === order.id)?.on_the_way ?? false;
+  const car = useCarNow().data;
   const counter = useCounterOffer(order.id);
   const withdraw = useWithdrawOffer(order.id);
   const makeOffer = useMakeOffer(order.id);
@@ -108,8 +112,6 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
   const context = order.kind;
   const phase = orderPhase(order, session?.user.id);
   const offer = order.offers[0] as MyOffer | undefined;
-  const live =
-    phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || phase === 'accepted';
   const agreed = phase === 'accepted' || phase === 'completed';
   // Chosen by the passenger: the ride screen has the status buttons, chat and call.
   const chosen = offer?.status === 'accepted';
@@ -120,6 +122,11 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
     void openRouteInGoogleMaps(pickup, dropoff).catch((e: unknown) => Alert.alert(errorMessage(e)));
   const trip = tripLabel(t, order, language);
   const busy = counter.isPending || withdraw.isPending || makeOffer.isPending;
+  const negotiating = phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered';
+  const live = negotiating || phase === 'accepted';
+  // Too few seats: the server would refuse any offer, so say it before the driver makes one.
+  const seats = negotiating ? seatsShortage(car, order) : null;
+  const cannotOffer = busy || seats !== null;
   const passengerPrice = Number(order.price_eur);
 
   const openOfferSheet = (mode: 'offer' | 'counter') =>
@@ -185,6 +192,7 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.textSecondary} />}>
         <View style={styles.header}>
+          {onTheWay && negotiating ? <OnWayBadge /> : null}
           <ThemedText type="title" style={styles.price}>
             {formatPrice(Number(agreed ? (order.final_price_eur ?? order.price_eur) : order.price_eur), language)}
           </ThemedText>
@@ -261,8 +269,16 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
         <OrderDetailsSection order={order} />
       </ScrollView>
 
-      {phase === 'open' || phase === 'waitingForPassenger' || phase === 'passengerCountered' || chosen || actionError ? (
+      {negotiating || chosen || actionError ? (
         <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+          {seats !== null ? (
+            <ThemedText type="small" themeColor="danger">
+              {t(order.scheduled_at ? 'order.noSeatsScheduledHint' : 'order.noSeatsHint', {
+                seats,
+                count: order.passengers_count,
+              })}
+            </ThemedText>
+          ) : null}
           {actionError ? (
             <ThemedText type="small" themeColor="danger">
               {actionError}
@@ -283,13 +299,13 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
               <Button
                 title={t('offer.agree', { price: formatPrice(passengerPrice, language) })}
                 loading={makeOffer.isPending}
-                disabled={busy}
+                disabled={cannotOffer}
                 onPress={confirmAgreeToRequest}
               />
               <Button
                 title={offer ? t('offer.offerAgain') : t('order.makeOffer')}
                 variant="outline"
-                disabled={busy}
+                disabled={cannotOffer}
                 onPress={() => openOfferSheet('offer')}
               />
             </>
@@ -299,13 +315,13 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
               <Button
                 title={t('offer.agree', { price: formatPrice(Number(offer.price_eur), language) })}
                 loading={counter.isPending}
-                disabled={busy}
+                disabled={cannotOffer}
                 onPress={() => confirmAgree(Number(offer.price_eur))}
               />
               <Button
                 title={t('offer.otherPrice')}
                 variant="outline"
-                disabled={busy}
+                disabled={cannotOffer}
                 onPress={() => openOfferSheet('counter')}
               />
             </>
@@ -314,7 +330,7 @@ function OrderDetails({ order, refreshing, onRefresh }: OrderDetailsProps) {
             <Button
               title={t('offer.change')}
               variant="secondary"
-              disabled={busy}
+              disabled={cannotOffer}
               onPress={() => openOfferSheet('offer')}
             />
           ) : null}

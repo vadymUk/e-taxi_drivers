@@ -22,6 +22,8 @@ export const DEFAULT_RADIUS_KM = 30;
 const vehicleKey = (userId: string | undefined) => ['my-vehicle', userId] as const;
 const settingsKey = (userId: string | undefined) => ['driver-settings', userId] as const;
 export const trackingKey = ['driver-tracking'] as const;
+/** What the driver has now and the seats taken (features/car). */
+export const carKey = (userId: string | undefined) => ['car-now', userId] as const;
 export const trackedRideKey = (userId: string | undefined) => ['tracked-ride', userId] as const;
 const myPositionKey = (userId: string | undefined) => ['my-position', userId] as const;
 
@@ -82,6 +84,8 @@ export function useSaveVehicle() {
     },
     onSuccess: (vehicle) => {
       queryClient.setQueryData(vehicleKey(userId), vehicle);
+      // The number of seats may have changed.
+      void queryClient.invalidateQueries({ queryKey: carKey(userId) });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: myProfileKey(userId) }),
   });
@@ -91,13 +95,18 @@ export function useSaveVehicle() {
 // Online switch, radius and what the driver takes
 // ---------------------------------------------------------------------------
 
-type Settings = Pick<DriverSettings, 'is_online' | 'radius_km' | 'accepts_rides' | 'accepts_parcels'>;
+type Settings = Pick<
+  DriverSettings,
+  'is_online' | 'radius_km' | 'accepts_rides' | 'accepts_parcels' | 'push_rides_on_way' | 'push_parcels_on_way'
+>;
 
-const toSettings = ({ is_online, radius_km, accepts_rides, accepts_parcels }: DriverSettings): Settings => ({
-  is_online,
-  radius_km,
-  accepts_rides,
-  accepts_parcels,
+const toSettings = (row: DriverSettings): Settings => ({
+  is_online: row.is_online,
+  radius_km: row.radius_km,
+  accepts_rides: row.accepts_rides,
+  accepts_parcels: row.accepts_parcels,
+  push_rides_on_way: row.push_rides_on_way,
+  push_parcels_on_way: row.push_parcels_on_way,
 });
 
 /** What the driver takes: both unless they chose otherwise (null: not chosen yet, see useDefaultServices). */
@@ -117,12 +126,21 @@ export function useDriverSettings() {
     queryFn: async (): Promise<Settings> => {
       const { data, error } = await supabase
         .from('driver_settings')
-        .select('is_online, radius_km, accepts_rides, accepts_parcels')
+        .select('is_online, radius_km, accepts_rides, accepts_parcels, push_rides_on_way, push_parcels_on_way')
         .eq('driver_id', userId!)
         .maybeSingle();
       if (error) throw error;
       // No row yet: the driver has never been online.
-      return data ?? { is_online: false, radius_km: DEFAULT_RADIUS_KM, accepts_rides: true, accepts_parcels: null };
+      return (
+        data ?? {
+          is_online: false,
+          radius_km: DEFAULT_RADIUS_KM,
+          accepts_rides: true,
+          accepts_parcels: null,
+          push_rides_on_way: true,
+          push_parcels_on_way: true,
+        }
+      );
     },
   });
 }
@@ -186,6 +204,36 @@ export function useSetServices() {
       return data;
     },
     onSuccess: (row) => queryClient.setQueryData(settingsKey(userId), toSettings(row)),
+  });
+}
+
+/**
+ * Notifications about passengers or parcels on the way while the driver is
+ * carrying someone or something. Off: the orders still show in the list.
+ * The switch moves at once and goes back if the server refuses.
+ */
+export function useSetOnWayPush() {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const key = settingsKey(session?.user.id);
+  const show = (kind: OrderKind, on: boolean) =>
+    queryClient.setQueryData<Settings>(
+      key,
+      (old) => old && { ...old, [kind === 'ride' ? 'push_rides_on_way' : 'push_parcels_on_way']: on },
+    );
+
+  return useMutation({
+    // One after another, so a quick on and off ends as the driver left it.
+    scope: { id: 'on-way-push' },
+    mutationFn: async ({ kind, on }: { kind: OrderKind; on: boolean }) => {
+      const { error } = await supabase.rpc('set_driver_on_way_push', kind === 'ride' ? { p_rides: on } : { p_parcels: on });
+      if (error) throw error;
+    },
+    onMutate: async ({ kind, on }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      show(kind, on);
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: key }),
   });
 }
 
@@ -310,7 +358,10 @@ export function useTrackedRide() {
       { table: 'rides', filter: `driver_id=eq.${userId}` },
       { table: 'ride_offers', filter: `driver_id=eq.${userId}` },
     ],
-    () => void queryClient.invalidateQueries({ queryKey: trackedRideKey(userId) }),
+    () => {
+      void queryClient.invalidateQueries({ queryKey: trackedRideKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: carKey(userId) });
+    },
     !!userId,
   );
 

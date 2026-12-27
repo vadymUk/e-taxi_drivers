@@ -13,6 +13,7 @@ import { SwitchRow } from '@/components/ui/switch-row';
 import { TabScreen } from '@/components/ui/tab-screen';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/auth-provider';
+import { CarBanner } from '@/features/car/car-banner';
 import {
   DEFAULT_RADIUS_KM,
   RADIUS_OPTIONS,
@@ -102,6 +103,7 @@ export default function OrdersScreen() {
         />
       ) : (
         <>
+          <CarBanner />
           <OnlineCard />
           {settings.data?.is_online ? <PushPromptCard /> : null}
           <OrdersList
@@ -195,6 +197,8 @@ function KindOrders({ kind, viewMode, onViewModeChange, onMapTouching }: Omit<Or
   const canMap = Platform.OS === 'android' || Platform.OS === 'ios';
   const mode = canMap ? viewMode : 'list';
 
+  const onWay = orders.filter((order) => order.on_the_way).length;
+
   let content: React.ReactNode;
   if (mode === 'map') {
     content = (
@@ -223,7 +227,9 @@ function KindOrders({ kind, viewMode, onViewModeChange, onMapTouching }: Omit<Or
     content = (
       <>
         <ThemedText type="small" themeColor="textSecondary">
-          {t('orders.found', { context, count: orders.length, km })}
+          {onWay > 0
+            ? `${t('orders.foundMap', { context, count: orders.length, km })}, ${t('orders.onWayFirst', { onWay })}`
+            : t('orders.found', { context, count: orders.length, km })}
         </ThemedText>
         {orders.map((order) => (
           <OrderCard key={order.id} ride={order} />

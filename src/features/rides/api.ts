@@ -2,7 +2,7 @@ import type { QueryData } from '@supabase/supabase-js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/features/auth/auth-provider';
-import { trackedRideKey, trackingKey } from '@/features/driver/api';
+import { carKey, trackedRideKey, trackingKey } from '@/features/driver/api';
 import { startDriverTracking, TRACKED_RIDE_STATUSES, type TrackingStartResult } from '@/features/driver/location-task';
 import { orderKey, orderPhase, type ActiveRideStatus, type OrderPhase } from '@/features/orders/api';
 import { useRealtimeRefresh } from '@/lib/realtime';
@@ -143,6 +143,7 @@ export function useInvalidateRide(rideId: string) {
       queryClient.invalidateQueries({ queryKey: orderKey(rideId) }),
       queryClient.invalidateQueries({ queryKey: myRidesKey(userId) }),
       queryClient.invalidateQueries({ queryKey: trackedRideKey(userId) }),
+      queryClient.invalidateQueries({ queryKey: carKey(userId) }),
       queryClient.invalidateQueries({ queryKey: trackingKey }),
     ]);
 }
