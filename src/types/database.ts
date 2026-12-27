@@ -303,8 +303,11 @@ export type Database = {
           accepts_rides: boolean;
           /** null: never chosen, no parcel notifications. */
           accepts_parcels: boolean | null;
+          /** Notifications about orders on the way while carrying someone or something. */
+          push_rides_on_way: boolean;
+          push_parcels_on_way: boolean;
         };
-        /** Only through set_driver_online() and set_driver_services(). */
+        /** Only through set_driver_online(), set_driver_services() and set_driver_on_way_push(). */
         Insert: never;
         Update: never;
         Relationships: [];
@@ -419,7 +422,20 @@ export type Database = {
         Args: { p_rides?: boolean | null; p_parcels?: boolean | null };
         Returns: Database['public']['Tables']['driver_settings']['Row'];
       };
-      /** Open parcels with the pickup within the radius (max 300 km), nearest first. */
+      /** Notifications about orders on the way; omitted = keep, both may be off. */
+      set_driver_on_way_push: {
+        Args: { p_rides?: boolean | null; p_parcels?: boolean | null };
+        Returns: Database['public']['Tables']['driver_settings']['Row'];
+      };
+      /**
+       * Seats of the car in use (else of the given or first active one) and how many
+       * current rides take; taken may exceed seats. One row.
+       */
+      get_my_seats: {
+        Args: { p_vehicle_id?: string | null };
+        Returns: { seats: number; taken: number }[];
+      };
+      /** Open parcels with the pickup within the radius (max 300 km): on the way first, then nearest. */
       get_open_parcels_nearby: {
         Args: { p_lat: number; p_lng: number; p_radius_km?: number };
         Returns: {
@@ -454,9 +470,11 @@ export type Database = {
           my_offer_status: Database['public']['Enums']['offer_status'] | null;
           my_offer_price_eur: number | null;
           my_offer_last_proposed_by: Database['public']['Enums']['party'] | null;
+          /** The driver is under way, and this order for "now" fits their route (and seats). */
+          on_the_way: boolean;
         }[];
       };
-      /** Raises not_approved_driver, invalid_price, ride_not_open, own_ride, blocked, no_vehicle, offer_rejected. */
+      /** Raises not_approved_driver, invalid_price, ride_not_open, own_ride, blocked, no_vehicle, no_seats, offer_rejected. */
       make_offer: {
         Args: {
           p_ride_id: string;
@@ -507,7 +525,7 @@ export type Database = {
         Args: { p_online: boolean; p_radius_km?: number | null };
         Returns: Database['public']['Tables']['driver_settings']['Row'];
       };
-      /** Open rides with the pickup within the radius (max 300 km), nearest first. */
+      /** Open rides with the pickup within the radius (max 300 km): on the way first, then nearest. */
       get_open_rides_nearby: {
         Args: { p_lat: number; p_lng: number; p_radius_km?: number };
         Returns: {
@@ -545,6 +563,8 @@ export type Database = {
           my_offer_status: Database['public']['Enums']['offer_status'] | null;
           my_offer_price_eur: number | null;
           my_offer_last_proposed_by: Database['public']['Enums']['party'] | null;
+          /** The driver is under way, and this order for "now" fits their route (and seats). */
+          on_the_way: boolean;
         }[];
       };
       /** Completed rides with completed_at in [p_from, p_to). One row. */
